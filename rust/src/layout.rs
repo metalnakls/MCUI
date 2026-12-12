@@ -23,7 +23,6 @@ impl Rect {
 #[derive(Clone, Copy, Debug)]
 pub struct Layout {
     pub cols: usize,
-    pub rows: usize,
     pub area: Rect,
     pub card: f32,
     pub gap: f32,
@@ -38,14 +37,13 @@ impl Layout {
         let width = w.floor();
         let gap = if width < 430. { 7. } else { 10. };
         let logo_width = (width - 164.).clamp(80., 200.);
-        let logo_y = (h * 0.035).floor().clamp(5., 16.);
+        let logo_y = ((h - 230.) * 0.36).floor().max(6.);
         let toolbar_y = logo_y + (logo_width * 22. / 256.).floor() - 10.;
         let top = logo_y + (logo_width * 44. / 256.).ceil() + 35.;
         let usable = (width - 32.).min(940.);
-        let height = h.floor() - top - 11.;
+        let height = h.floor() - top - 19.;
         let cols = (((usable + gap) / 115.).round() as usize).clamp(3, 8);
-        let rows = (((height + gap) / 111.).round() as usize).clamp(2, 32 / cols);
-        let card = (((usable + gap) / cols as f32).min((height + gap) / rows as f32) - gap)
+        let card = (((usable + gap) / cols as f32 - gap).min(height))
             .floor()
             .clamp(60., 128.);
         let grid_width = (card + gap) * cols as f32 - gap;
@@ -53,11 +51,10 @@ impl Layout {
             x: ((width - grid_width) * 0.5).floor(),
             y: top,
             w: grid_width,
-            h: (card + gap) * rows as f32 - gap,
+            h: card,
         };
         Self {
             cols,
-            rows,
             area,
             card,
             gap,
@@ -68,16 +65,16 @@ impl Layout {
         }
     }
     pub fn capacity(self) -> usize {
-        self.cols * self.rows
+        self.cols
     }
-    pub fn last_row(self, total: usize) -> usize {
-        total.div_ceil(self.cols).saturating_sub(self.rows)
+    pub fn max_first(self, total: usize) -> usize {
+        total.saturating_sub(self.cols)
     }
     pub fn tile(self, slot: usize) -> Rect {
         let stride = self.card + self.gap;
         Rect {
-            x: self.area.x + (slot % self.cols) as f32 * stride,
-            y: self.area.y + (slot / self.cols) as f32 * stride,
+            x: self.area.x + slot as f32 * stride,
+            y: self.area.y,
             w: self.card,
             h: self.card,
         }
@@ -139,7 +136,7 @@ pub fn actions(card: Rect) -> [(RowAction, Rect); 2] {
 
 #[derive(Default)]
 pub struct Grid {
-    pub first_row: usize,
+    pub first: usize,
     pub selected: Option<usize>,
     wheel: f32,
     pressed: Option<(usize, Instant)>,
@@ -151,17 +148,21 @@ impl Grid {
             .filter(|&i| i < total)
             .or_else(|| (total > 0).then_some(0));
         self.pressed = None;
-        self.first_row = self.first_row.min(layout.last_row(total));
+        self.first = self.first.min(layout.max_first(total));
         self.align(layout, total);
     }
     pub fn align(&mut self, layout: Layout, total: usize) {
         if self.columns != layout.cols {
-            self.first_row =
-                (self.first_row * self.columns / layout.cols).min(layout.last_row(total));
+            if let Some(i) = self
+                .selected
+                .filter(|&i| i >= self.first && i < self.first + self.columns)
+            {
+                self.first = self.first.max((i + 1).saturating_sub(layout.cols));
+            }
             self.columns = layout.cols;
             self.pressed = None;
         }
-        self.first_row = self.first_row.min(layout.last_row(total));
+        self.first = self.first.min(layout.max_first(total));
     }
     pub fn scroll(&mut self, delta: f32, total: usize, layout: Layout) {
         if !delta.is_finite() {
@@ -170,11 +171,16 @@ impl Grid {
         self.wheel += delta;
         let steps = self.wheel.trunc();
         self.wheel -= steps;
-        self.first_row = self
-            .first_row
+        self.first = self
+            .first
             .saturating_add_signed((-steps) as isize)
-            .min(layout.last_row(total));
-        if steps != 0. {
+            .min(layout.max_first(total));
+        if steps != 0. && total > 0 {
+            self.selected = Some(
+                self.selected
+                    .unwrap_or(self.first)
+                    .clamp(self.first, (self.first + layout.cols).min(total) - 1),
+            );
             self.pressed = None;
         }
     }
@@ -188,11 +194,11 @@ impl Grid {
             .saturating_add_signed(delta)
             .min(total - 1);
         self.selected = Some(index);
-        let row = index / layout.cols;
-        self.first_row = self
-            .first_row
-            .clamp((row + 1).saturating_sub(layout.rows), row)
-            .min(layout.last_row(total));
+        self.wheel = 0.;
+        self.first = self
+            .first
+            .clamp((index + 1).saturating_sub(layout.cols), index)
+            .min(layout.max_first(total));
         self.pressed = None;
     }
     pub fn press(&mut self, index: usize, now: Instant) -> bool {
@@ -230,11 +236,30 @@ mod tests {
             for i in 0..l.capacity() {
                 let c = l.tile(i);
                 assert_eq!(c.w, c.h);
+                assert_eq!(c.y, l.area.y);
                 for (_, btn) in actions(c) {
                     assert!(c.contains((btn.x, btn.y)) && c.contains((btn.x + 19., btn.y + 19.)));
                 }
             }
         }
+    }
+    #[test]
+    fn horizontal() {
+        let l = Layout::new(512., 320.);
+        let mut g = Grid::default();
+        g.restore(None, 8, l);
+        assert!(!g.press(0, Instant::now()));
+        g.scroll(-50., 8, l);
+        assert_eq!((g.first, g.selected), (4, Some(4)));
+        assert!(!g.press(4, Instant::now()));
+        g.arrow(-1, 8, l);
+        assert_eq!((g.first, g.selected), (3, Some(3)));
+        g.scroll(50., 8, l);
+        assert_eq!(g.first, 0);
+        g.align(Layout::new(320., 240.), 8);
+        assert_eq!(g.first, 1);
+        g.restore(None, 2, l);
+        assert_eq!(g.first, 0);
     }
     #[test]
     fn navigation() {
@@ -244,16 +269,16 @@ mod tests {
         for _ in 0..4 {
             grid.scroll(-0.25, 13, l);
         }
-        assert_eq!(grid.first_row, 1);
+        assert_eq!(grid.first, 1);
         grid.arrow(l.cols as isize, 13, l);
-        assert_eq!(grid.selected, Some(l.cols));
+        assert_eq!(grid.selected, Some(1 + l.cols));
         grid.arrow(20, 13, l);
-        assert_eq!(grid.first_row, l.last_row(13));
+        assert_eq!(grid.first, l.max_first(13));
         let t = Instant::now();
         assert!(!grid.press(1, t));
         assert!(!grid.press(2, t));
         assert!(grid.press(2, t));
         grid.restore(None, 0, l);
-        assert_eq!((grid.first_row, grid.selected), (0, None));
+        assert_eq!((grid.first, grid.selected), (0, None));
     }
 }

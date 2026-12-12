@@ -24,3 +24,10 @@ kind = "RETURN"
 target = "horizon_client::game::resource_tables::menu_provider"
 helper = "src/provider.rs"
 bindings = [{ name = "other", ty = "Option<horizon_client::title::MenuProvider>", value = "$value" }]
+
+[[native.mixin]]
+id = "wheel"
+kind = "HEAD"
+target = "horizon_client::game::startup_menu::Loading::menu_event"
+helper = "src/wheel.rs"
+bindings = [{ name = "event", ty = "&winit::event::WindowEvent", value = "&event" }, { name = "menu", ty = "&Loading", value = "&*self" }]

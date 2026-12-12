@@ -23,7 +23,7 @@ Manual check: title layout at different GUI scales, keyboard tab/enter navigatio
 The Rust edition lives under `rust/` and shares this mod's repository with the
 Fabric edition. Horizon supplies native widgets and the existing world and
 multiplayer flows. MCUI owns the home layout, focus, selection and scrolling.
-Worlds and servers share one adaptive grid of square photo cards. Pointer and keyboard navigation share scaled GUI coordinates. Escape or Command-comma opens Options from Home. Options includes Mods.
+Worlds and servers share one horizontally scrolling row of square photo cards. Swipe sideways, scroll the wheel over the cards, or use Left and Right. The menu event hook preserves horizontal input before the client drops it. Pointer and keyboard navigation share scaled GUI coordinates. Escape or Command-comma opens Options from Home. Options includes Mods.
 The green update control sits beside the centered logo during a download
 and when ready. Each category has a + for creation and an overflow button for
 the normal management screen. Double-click or Enter opens the selection.

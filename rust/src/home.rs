@@ -19,6 +19,26 @@ use std::{
 };
 use winit::keyboard::KeyCode;
 
+// Horizon forwards only the vertical component to MainMenu::scroll.
+// Keep the dominant horizontal component for this menu event only.
+thread_local! {
+    static SIDEWAYS: std::cell::Cell<Option<f32>> = const { std::cell::Cell::new(None) };
+}
+pub fn wheel(event: &winit::event::WindowEvent, discrete: bool, sensitivity: f32) {
+    use winit::event::{MouseScrollDelta, WindowEvent};
+    SIDEWAYS.set(None);
+    let WindowEvent::MouseWheel { delta, .. } = event else {
+        return;
+    };
+    let (x, y) = match delta {
+        MouseScrollDelta::LineDelta(x, y) => (*x, *y),
+        MouseScrollDelta::PixelDelta(p) => ((p.x / 30.) as f32, (p.y / 30.) as f32),
+    };
+    if x.abs() > y.abs() {
+        SIDEWAYS.set(Some((if discrete { x.signum() } else { x }) * sensitivity));
+    }
+}
+
 pub fn provider() -> MenuProvider {
     MenuProvider {
         owner: "mcui",
@@ -182,7 +202,7 @@ impl State {
         }
         self.grid.align(layout, self.count());
         for slot in 0..layout.capacity() {
-            let index = self.grid.first_row * layout.cols + slot;
+            let index = self.grid.first + slot;
             if index >= self.count() {
                 break;
             }
@@ -586,32 +606,16 @@ impl MainMenu for Home {
                 true,
             );
         }
-        let max_row = layout.last_row(total);
-        if max_row > 0 {
-            let bar = (area.h * layout.rows as f32 / (layout.rows + max_row) as f32)
-                .round()
-                .max(8.);
-            let y =
-                area.y + ((area.h - bar) * state.grid.first_row as f32 / max_row as f32).round();
-            batch.fill(
-                atlas,
-                area.x + area.w + 6.,
-                area.y,
-                4.,
-                area.h,
-                rgba(0, 0, 0, 132),
-            );
-            batch.fill(
-                atlas,
-                area.x + area.w + 6.,
-                y,
-                4.,
-                bar,
-                rgba(221, 216, 205, 240),
-            );
+        let max_first = layout.max_first(total);
+        if max_first > 0 {
+            let bar = (area.w * layout.cols as f32 / total as f32).round().max(8.);
+            let x = area.x + ((area.w - bar) * state.grid.first as f32 / max_first as f32).round();
+            let y = area.y + area.h + 8.;
+            batch.fill(atlas, area.x, y, area.w, 3., rgba(0, 0, 0, 132));
+            batch.fill(atlas, x, y, bar, 3., rgba(221, 216, 205, 240));
         }
         for slot in 0..layout.capacity() {
-            let i = state.grid.first_row * layout.cols + slot;
+            let i = state.grid.first + slot;
             if i >= total {
                 break;
             }
@@ -760,6 +764,7 @@ impl MainMenu for Home {
     fn scroll(&self, delta: f32, cursor: (f32, f32), size: (f32, f32)) {
         let layout = Layout::new(size.0, size.1);
         let mut s = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let delta = SIDEWAYS.take().unwrap_or(delta);
         if layout.area.contains(cursor) {
             let total = s.count();
             s.grid.scroll(delta, total, layout);
