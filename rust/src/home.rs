@@ -978,7 +978,7 @@ impl MainMenu for Home {
 
     fn confirm(&self, title: &mut Title) -> Action {
         let s = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        let choice = s.library.worlds.first().cloned().map(Choice::World);
+        let choice = s.choice();
         drop(s);
         launch(title, choice)
     }
