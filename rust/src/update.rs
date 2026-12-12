@@ -10,6 +10,8 @@ use std::time::{Duration, Instant};
 pub enum Phase {
     #[default]
     Hidden,
+    Checking,
+    Available,
     Downloading(u8),
     Verifying,
     Ready(String),
@@ -37,7 +39,9 @@ impl Phase {
         }
         let state: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
         match state.get("phase")?.as_str()? {
-            "checking" | "current" => Some(Self::Hidden),
+            "checking" => Some(Self::Checking),
+            "available" => Some(Self::Available),
+            "current" => Some(Self::Hidden),
             "failed" => Some(Self::Failed),
             "downloading" => {
                 let fraction = state.get("progress")?.as_f64()?;
@@ -112,7 +116,7 @@ impl Session {
                     .open(self.dir.join("retry"))
                     .is_ok()
                 {
-                    self.seen = Phase::Hidden;
+                    self.seen = Phase::Checking;
                 }
                 false
             }
@@ -183,6 +187,18 @@ mod tests {
             write(bad);
             assert_eq!(tick(&mut s), Phase::Hidden);
             assert!(!s.press());
+        }
+        for (name, expected) in [
+            ("checking", Phase::Checking),
+            ("available", Phase::Available),
+            ("verifying", Phase::Verifying),
+            ("current", Phase::Hidden),
+        ] {
+            write(&format!(r#"{{"phase":"{name}"}}"#));
+            assert_eq!(tick(&mut s), expected);
+            assert!(!expected.enabled());
+            assert!(!s.press());
+            assert!(!apply.exists());
         }
         write(r#"{"phase":"downloading","progress":0.255}"#);
         assert_eq!(tick(&mut s), Phase::Downloading(25));

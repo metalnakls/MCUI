@@ -123,7 +123,7 @@ impl Layout {
                 Rect {
                     x: self.logo_x() + self.logo_width + 8.,
                     y: self.toolbar_y,
-                    w: 60.,
+                    w: (self.width - self.logo_x() - self.logo_width - 12.).clamp(60., 120.),
                     h: 20.,
                 },
             ));
@@ -296,7 +296,7 @@ mod tests {
             assert_eq!(l.logo_y + l.logo_width * LOGO_CENTER_Y, h * 0.5);
             assert_eq!(l.logo_x() + l.logo_width * LOGO_CENTER_X, w * 0.5);
             assert!(l.tile(l.capacity() - 1).x + l.card <= w - 8.);
-            assert!(l.buttons(true)[2].1.x + 60. <= w);
+            assert!(update.x + update.w <= w);
             for i in 0..l.capacity() {
                 let c = l.tile(i);
                 assert_eq!(c.w, c.h);

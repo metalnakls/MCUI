@@ -40,7 +40,9 @@ rustc --edition 2024 --test "$HOME/mcr/mods/mcui/rust/src/layout.rs" -o mcui-lay
 per second. An explicit click arms only the version that was displayed. A
 failed save cancels the request. A successful shutdown writes `apply` for the
 worker, which independently checks the process exit, signature and archive.
-Retrying a failed check never requests a restart.
+Home shows a passive status button while checking, after detection, during
+download and during verification. Current or offline sessions hide it.
+Only a verified update or a retry accepts clicks. Retrying never requests a restart.
 
 The Horizon project root is `rust/`. Its SDK module provides the view to the
 title and pause screens. The injected adapter in `src/home.rs` draws using the

@@ -61,6 +61,8 @@ fn utility() -> Option<Utility> {
     let phase = update::status();
     let label = match &phase {
         Phase::Hidden => return None,
+        Phase::Checking => tr("mcui.check_update", "Checking"),
+        Phase::Available => tr("mcui.available", "Update available"),
         Phase::Downloading(percent) => format!("{} {percent}%", tr("mcui.download", "Downloading")),
         Phase::Verifying => tr("mcui.verify", "Verifying update"),
         Phase::Ready(_) => tr("mcui.update", "update"),
@@ -710,7 +712,8 @@ impl MainMenu for Home {
                 ADD => control(id, r, tr("mcui.add", "Add Server"), "add-server", mp),
                 UPDATE => {
                     let update = status.as_ref().expect("visible utility");
-                    control(id, r, update.label.clone(), "update", update.enabled)
+                    let rect = if update.enabled { Rect { w: 60., ..r } } else { r };
+                    control(id, rect, update.label.clone(), "update", update.enabled)
                 }
                 _ => unreachable!(),
             })
@@ -772,13 +775,29 @@ impl MainMenu for Home {
                     batch.fill(atlas, x + 6. + k, y + 8. + k, 8. - 2. * k, 1., ink);
                 }
                 batch.fill(atlas, x + 6., y + 13., 8., 1., ink);
-                let caption = match update::status() {
-                    Phase::Downloading(percent) => format!("{percent}%"),
-                    Phase::Verifying => "...".to_string(),
+                let phase = update::status();
+                let caption = match &phase {
+                    Phase::Checking => tr("mcui.check_update", "Checking"),
+                    Phase::Available => tr("mcui.available", "Update available"),
+                    Phase::Downloading(percent) => {
+                        format!("{} {percent}%", tr("mcui.download", "Downloading"))
+                    }
+                    Phase::Verifying => tr("mcui.verifying", "Verifying"),
                     Phase::Failed => tr("mcui.retry.short", "retry"),
                     _ => tr("mcui.update", "update"),
                 };
                 let room = button.w - 20.0;
+                let caption = if HudBatch::text_width(atlas, &caption) > room {
+                    match phase {
+                        Phase::Downloading(percent) => format!("{percent}%"),
+                        Phase::Available => tr("mcui.found", "found"),
+                        Phase::Checking => tr("mcui.check.short", "check"),
+                        Phase::Verifying => tr("mcui.verify.short", "verify"),
+                        _ => caption,
+                    }
+                } else {
+                    caption
+                };
                 let caption = fit(atlas, &caption, room);
                 let x =
                     button.x + 16.0 + ((room - HudBatch::text_width(atlas, &caption)) / 2.0).ceil();
