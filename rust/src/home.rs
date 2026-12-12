@@ -1018,9 +1018,12 @@ impl MainMenu for Home {
                 let pixels = state.library.icons[i - state.library.worlds.len()]
                     .as_deref()
                     .map(Vec::as_slice);
-                let origin = px + ((pw - ph) / 2.).floor();
-                multiplayer::draw_server_icon(atlas, batch, pixels, slot, origin, py);
-                batch.scale_since(start, origin, py, ph / 32., ph / 32.);
+                // Match world previews. Clip only the picture, before the server badge.
+                let side = pw.max(ph);
+                let origin = py - ((side - ph) / 2.).floor();
+                multiplayer::draw_server_icon(atlas, batch, pixels, slot, px, origin);
+                batch.scale_since(start, px, origin, side / 32., side / 32.);
+                batch.clip_since(start, px, py, px + pw, py + ph);
                 if !hovered {
                     state.library.reports[i - state.library.worlds.len()].badge(
                         atlas,
