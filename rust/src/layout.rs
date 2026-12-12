@@ -41,7 +41,8 @@ impl Layout {
         let toolbar_y = logo_y + (logo_width * 22. / 256.).floor() - 10.;
         let top = logo_y + (logo_width * 44. / 256.).ceil() + 35.;
         let usable = (width - 32.).min(940.);
-        let height = h.floor() - top - 19.;
+        let bottom = h.floor() - 19.; // Scroll indicator and bottom inset
+        let height = bottom - top;
         let cols = (((usable + gap) / 115.).round() as usize).clamp(3, 8);
         let card = (((usable + gap) / cols as f32 - gap).min(height))
             .floor()
@@ -49,7 +50,7 @@ impl Layout {
         let grid_width = (card + gap) * cols as f32 - gap;
         let area = Rect {
             x: ((width - grid_width) * 0.5).floor(),
-            y: top,
+            y: bottom - card,
             w: grid_width,
             h: card,
         };
@@ -231,6 +232,8 @@ mod tests {
         ] {
             let l = Layout::new(w, h);
             assert!(l.capacity() <= 32 && l.area.x >= 9. && l.area.y + l.area.h <= h - 4.);
+            assert_eq!(l.area.y + l.card, h - 19.);
+            assert!(l.area.y - 28. >= l.logo_y + (l.logo_width * 44. / 256.).ceil());
             assert!(l.tile(l.capacity() - 1).x + l.card <= w - 8.);
             assert!(l.buttons(true)[4].1.x + 66. <= w);
             for i in 0..l.capacity() {
