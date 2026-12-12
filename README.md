@@ -82,3 +82,7 @@ Run `rustc --edition 2024 --test tools/armor.rs -o ~/mcr/target/dev/mcui-appeara
 With two clients compare third person and the other player's view on join,
 after toggling Show Armor in Skin Customization and after reconnecting.
 Check that changing a skin layer preserves the armor choice.
+
+## Riding camera
+
+MCUI switches to rear third person when mounting a vehicle or animal. Dismounting or disconnecting restores the prior view unless the player changed it. Disable this in Options → Mods → MCUI. Check a horse and a boat with and without a manual F5 cycle. Run the tests in rust/src/ride.rs.

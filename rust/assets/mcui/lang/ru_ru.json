@@ -18,5 +18,6 @@
   "mcui.world.locked": "Уже открыт",
   "mcui.world.corrupt": "Требуется восстановление",
   "mcui.world.incompatible": "Несовместимый мир",
-  "mcui.retry.short": "повтор"
+  "mcui.retry.short": "повтор",
+  "mcui.setting.ride_camera": "Вид от третьего лица при езде"
 }

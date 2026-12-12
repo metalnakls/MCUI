@@ -1,6 +1,17 @@
 //! MCUI. All state and presentation is loaded from this native mod.
 #![deny(unsafe_code)]
 pub mod appearance;
+mod ride;
+use mod_api::CameraType;
+
+thread_local! {
+    static RIDE: std::cell::RefCell<ride::Ride<CameraType>> = Default::default();
+}
+fn ride_camera(host: &dyn mod_api::ClientHost, mounted: bool) {
+    if let Some(view) = RIDE.with_borrow_mut(|r| r.update(mounted, host.camera_type(), CameraType::ThirdPersonBack)) {
+        host.set_camera_type(view);
+    }
+}
 pub mod lan;
 pub mod layout;
 pub mod update;
@@ -9,4 +20,18 @@ pub mod update;
 struct Mcui;
 
 #[mod_api::horizon_mod]
-impl mod_api::Hooks for Mcui {}
+impl mod_api::Hooks for Mcui {
+    fn register(&self, r: &mut dyn mod_api::Registrar, _: &mod_api::RegistrationContext) {
+        r.register_setting(mod_api::SettingSpec::toggle("ride_camera", "mcui.setting.ride_camera", true)).expect("ride_camera");
+    }
+
+    fn client_tick_post(&self, host: &mut dyn mod_api::ClientHost, _: &mut mod_api::ClientTickPostEvent) {
+        let mounted = host.setting_bool("ride_camera").unwrap_or(true)
+            && host.local_player().and_then(|p| host.entity_vehicle(p.entity())).is_some();
+        ride_camera(host, mounted);
+    }
+
+    fn client_disconnecting(&self, host: &dyn mod_api::ClientHost, _: &mut mod_api::ClientDisconnectingEvent) {
+        ride_camera(host, false);
+    }
+}

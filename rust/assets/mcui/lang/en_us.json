@@ -18,5 +18,6 @@
   "mcui.world.locked": "Already open",
   "mcui.world.corrupt": "Recovery required",
   "mcui.world.incompatible": "Incompatible world",
-  "mcui.retry.short": "retry"
+  "mcui.retry.short": "retry",
+  "mcui.setting.ride_camera": "Third person while riding"
 }
