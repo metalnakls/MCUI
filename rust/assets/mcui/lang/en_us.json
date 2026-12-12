@@ -1,0 +1,20 @@
+{
+  "mcui.worlds": "Worlds",
+  "mcui.servers": "Servers",
+  "mcui.saved": "Saved server",
+  "mcui.worlds.manage": "Manage Worlds",
+  "mcui.servers.manage": "Manage Servers",
+  "mcui.new": "New World",
+  "mcui.add": "Add Server",
+  "mcui.empty.worlds": "No worlds yet",
+  "mcui.empty.servers": "No saved servers",
+  "mcui.checking": "Loading...",
+  "mcui.download": "Downloading",
+  "mcui.verify": "Verifying update",
+  "mcui.update": "update",
+  "mcui.retry": "Retry Update",
+  "mcui.world.locked": "Already open",
+  "mcui.world.corrupt": "Recovery required",
+  "mcui.world.incompatible": "Incompatible world",
+  "mcui.retry.short": "retry"
+}

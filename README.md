@@ -23,9 +23,11 @@ Manual check: title layout at different GUI scales, keyboard tab/enter navigatio
 The Rust edition lives under `rust/` and shares this mod's repository with the
 Fabric edition. Horizon supplies native widgets and the existing world and
 multiplayer flows. MCUI owns the home layout, focus, selection and scrolling.
-Each list keeps its own position in GUI coordinates. The Mods button uses the
-game's cube icon. The update control occupies the bottom row while an update
-is available. The launcher owns the network, signature checks and install.
+Each list keeps its own position in GUI coordinates. Escape or Command-comma opens Options from Home. Options includes Mods.
+The green update control sits beside the centered logo during a download
+and when ready. Each list has a + for creation and an overflow button for
+the normal management screen. Double-click or Enter opens the selection.
+The row pencil and trash icons use the game's editor and confirmation screens. The launcher owns the network, signature checks and install.
 
 Run the layout tests with the workspace toolchain from an excluded build
 directory and invoke the resulting test binary.
@@ -40,3 +42,13 @@ per second. An explicit click arms only the version that was displayed. A
 failed save cancels the request. A successful shutdown writes `apply` for the
 worker, which independently checks the process exit, signature and archive.
 Retrying a failed check never requests a restart.
+
+The Horizon project root is `rust/`. Its SDK module provides the view to the
+title and pause screens. The injected adapter in `src/home.rs` draws using the
+game atlas. The mod library owns geometry, selection and update state. All
+world and server actions go through the client. A normal title screen remains
+available when the package is absent.
+
+Use `~/mcr/dev mods mcui` after building the matching SDK. In an isolated
+profile, exercise both lists and confirm that keyboard shortcuts affect only
+Home, and that cancelling a deletion preserves the item.

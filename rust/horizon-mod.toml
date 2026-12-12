@@ -1,0 +1,26 @@
+id = "mcui"
+name = "MCUI"
+version = "2.0.0"
+description = "Worlds and servers on the title screen, compact controls and the Minecraft update button."
+api = "0.2"
+side = "client"
+license = "Apache-2.0"
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+horizon = "334d6d20fe6c1506e7ada5fe46d6fba44fcc915a"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
+
+[[native.module]]
+id = "home"
+file = "crates/horizon-client/src/game.rs"
+name = "mcui_home"
+source = "src/home.rs"
+
+[[native.mixin]]
+id = "menu"
+kind = "RETURN"
+target = "horizon_client::game::resource_tables::menu_provider"
+helper = "src/provider.rs"
+bindings = [{ name = "other", ty = "Option<horizon_client::title::MenuProvider>", value = "$value" }]
