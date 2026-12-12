@@ -19,26 +19,6 @@ use std::{
 };
 use winit::keyboard::KeyCode;
 
-// Horizon forwards only the vertical component to MainMenu::scroll.
-// Keep the dominant horizontal component for this menu event only.
-thread_local! {
-    static SIDEWAYS: std::cell::Cell<Option<f32>> = const { std::cell::Cell::new(None) };
-}
-pub fn wheel(event: &winit::event::WindowEvent, discrete: bool, sensitivity: f32) {
-    use winit::event::{MouseScrollDelta, WindowEvent};
-    SIDEWAYS.set(None);
-    let WindowEvent::MouseWheel { delta, .. } = event else {
-        return;
-    };
-    let (x, y) = match delta {
-        MouseScrollDelta::LineDelta(x, y) => (*x, *y),
-        MouseScrollDelta::PixelDelta(p) => ((p.x / 30.) as f32, (p.y / 30.) as f32),
-    };
-    if x.abs() > y.abs() {
-        SIDEWAYS.set(Some((if discrete { x.signum() } else { x }) * sensitivity));
-    }
-}
-
 pub fn provider() -> MenuProvider {
     MenuProvider {
         owner: "mcui",
@@ -338,6 +318,11 @@ impl State {
                     self.library.servers[i].clone(),
                     action,
                 ));
+            }
+            if self.library.order[index] < self.library.worlds.len() {
+                self.grid.cancel_press();
+                self.grid.selected = Some(index);
+                return self.choice();
             }
             return if self.grid.press(index, Instant::now()) {
                 self.choice()
@@ -950,11 +935,10 @@ impl MainMenu for Home {
         Action::None
     }
 
-    fn scroll(&self, delta: f32, cursor: (f32, f32), size: (f32, f32)) {
+    fn scroll(&self, delta: f32, _cursor: (f32, f32), size: (f32, f32)) {
         let layout = Layout::new(size.0, size.1);
         let mut s = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        let delta = SIDEWAYS.take().unwrap_or(delta);
-        if s.dialog.is_none() && layout.area.contains(cursor) {
+        if s.dialog.is_none() {
             let total = s.count();
             s.grid.scroll(delta, total, layout);
         }
@@ -989,7 +973,11 @@ impl MainMenu for Home {
         launch(title, choice)
     }
 
-    fn shortcut(&self, key: KeyCode, modifiers: winit::keyboard::ModifiersState) -> Option<Action> {
+    fn shortcut(
+        &self,
+        key: KeyCode,
+        _modifiers: winit::keyboard::ModifiersState,
+    ) -> Option<Action> {
         if key == KeyCode::Escape
             && self
                 .0
@@ -1001,9 +989,7 @@ impl MainMenu for Home {
         {
             return Some(Action::None);
         }
-        let options = key == KeyCode::Escape
-            || (key == KeyCode::Comma && modifiers == winit::keyboard::ModifiersState::SUPER);
-        options.then_some(Action::Options)
+        (key == KeyCode::Escape).then_some(Action::Options)
     }
 
     fn show_experimental_prompt(&self) -> bool {

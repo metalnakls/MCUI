@@ -96,8 +96,6 @@ impl Layout {
         let card = (((usable + gap) / cols as f32 - gap).min(height))
             .floor()
             .clamp(60., 128.);
-        let logo_y = bottom - card - 35. - logo_height;
-        let toolbar_y = logo_y + (logo_width * 22. / 256.).floor() - 10.;
         let grid_width = (card + gap) * cols as f32 - gap;
         let area = Rect {
             x: ((width - grid_width) * 0.5).floor(),
@@ -105,6 +103,14 @@ impl Layout {
             w: grid_width,
             h: card,
         };
+        // Center on the viewport independently of the optional update button.
+        // Leave clearance for the controls on compact windows.
+        let compact = (width + logo_width) * 0.5 + 68. > area.x + area.w - 48.;
+        let clearance = if compact { 35. } else { 8. };
+        let logo_y = ((h - logo_height) * 0.5)
+            .floor()
+            .min(area.y - clearance - logo_height);
+        let toolbar_y = logo_y + (logo_height * 0.5).floor() - 10.;
         Self {
             cols,
             area,
@@ -279,12 +285,15 @@ mod tests {
             let l = Layout::new(w, h);
             assert!(l.capacity() <= 32 && l.area.x >= 9. && l.area.y + l.area.h <= h - 4.);
             assert_eq!(l.area.y + l.card, h - 19.);
-            assert_eq!(
-                l.area.y - l.logo_y - (l.logo_width * 44. / 256.).ceil(),
-                35.
-            );
-            assert!(l.logo_y >= 6.);
-            assert!(l.area.y - 28. >= l.logo_y + (l.logo_width * 44. / 256.).ceil());
+            let lh = (l.logo_width * 44. / 256.).ceil();
+            assert!(l.logo_y >= 6. && l.logo_y + lh + 8. <= l.area.y);
+            assert!((l.logo_x() + l.logo_width / 2. - w / 2.).abs() <= 0.5);
+            let buttons = l.buttons(true);
+            let update = buttons[2].1;
+            assert!(update.x + update.w <= buttons[0].1.x || update.y + update.h <= buttons[0].1.y);
+            if w == 512. || w == 604. || w == 1920. {
+                assert!((l.logo_y + lh / 2. - h / 2.).abs() <= 0.5);
+            }
             assert!(l.tile(l.capacity() - 1).x + l.card <= w - 8.);
             assert!(l.buttons(true)[2].1.x + 60. <= w);
             for i in 0..l.capacity() {
