@@ -18,6 +18,12 @@ impl Rect {
     }
 }
 
+// The title sprite occupies the first 176 rows of a 1024-wide texture.
+// Balance its silhouette (512, 87) and bright letter faces (500, 69).
+const LOGO_HEIGHT: f32 = 176. / 1024.;
+const LOGO_CENTER_X: f32 = 506. / 1024.;
+const LOGO_CENTER_Y: f32 = 78. / 1024.;
+
 #[derive(Clone, Copy, Debug)]
 pub struct Layout {
     pub cols: usize,
@@ -34,9 +40,9 @@ impl Layout {
     pub fn new(w: f32, h: f32) -> Self {
         let width = w.floor();
         let gap = if width < 430. { 7. } else { 10. };
-        let logo_width = (width - 164.).clamp(80., 200.);
-        let logo_height = logo_width * 44. / 256.;
-        let logo_y = (h - logo_height) * 0.5;
+        let logo_width = (width - 150.).clamp(80., 272.);
+        let logo_height = logo_width * LOGO_HEIGHT;
+        let logo_y = h * 0.5 - logo_width * LOGO_CENTER_Y;
         let top = logo_y + logo_height + 8.;
         let usable = (width - 32.).min(940.);
         let bottom = h.floor() - 12.;
@@ -82,17 +88,21 @@ impl Layout {
     pub fn logo_bounds(self, pixels: [u32; 2], scale: f32) -> [f32; 4] {
         let [cx, cy] = pixels.map(|px| px as f32 / (2. * scale));
         let w = self.logo_width;
-        let h = w * 44. / 256.;
-        [cx - w / 2., cy - h / 2., w, h]
+        [
+            cx - w * LOGO_CENTER_X,
+            cy - w * LOGO_CENTER_Y,
+            w,
+            w * LOGO_HEIGHT,
+        ]
     }
     pub fn logo_x(self) -> f32 {
-        (self.width - self.logo_width) * 0.5
+        self.width * 0.5 - self.logo_width * LOGO_CENTER_X
     }
     pub fn buttons(self, update: bool) -> Vec<(u8, Rect)> {
         let mut buttons = vec![];
         let mut action_y = self.area.y - 28.;
         if self.area.x + self.area.w - 44. < self.logo_x() + self.logo_width + 72.
-            && action_y < self.toolbar_y + 24.
+            && action_y < self.logo_y + self.logo_width * LOGO_HEIGHT + 4.
         {
             action_y = self.logo_y.floor() - 26.;
         }
@@ -271,9 +281,11 @@ mod tests {
             let l = Layout::new(w, h);
             assert!(l.capacity() <= 32 && l.area.x >= 9. && l.area.y + l.area.h <= h - 4.);
             assert_eq!(l.area.y + l.card, h - 12.);
-            let lh = l.logo_width * 44. / 256.;
+            let lh = l.logo_width * LOGO_HEIGHT;
             assert!(l.logo_y >= 6. && l.logo_y + lh + 8. <= l.area.y);
-            assert!((l.logo_x() + l.logo_width / 2. - w / 2.).abs() <= 0.5);
+            if w >= 422. {
+                assert_eq!(l.logo_width, 272.);
+            }
             let buttons = l.buttons(true);
             let update = buttons[2].1;
             assert!(
@@ -281,8 +293,8 @@ mod tests {
                     || update.y + update.h <= buttons[0].1.y
                     || buttons[0].1.y + 20. <= update.y
             );
-            assert_eq!(l.logo_y + lh * 0.5, h * 0.5);
-            assert_eq!(l.logo_x() + l.logo_width * 0.5, w * 0.5);
+            assert_eq!(l.logo_y + l.logo_width * LOGO_CENTER_Y, h * 0.5);
+            assert_eq!(l.logo_x() + l.logo_width * LOGO_CENTER_X, w * 0.5);
             assert!(l.tile(l.capacity() - 1).x + l.card <= w - 8.);
             assert!(l.buttons(true)[2].1.x + 60. <= w);
             for i in 0..l.capacity() {
@@ -296,14 +308,15 @@ mod tests {
         }
     }
     #[test]
-    fn physical_logo_center() {
+    fn optical_logo_center() {
         for (pixels, scale) in [([3024, 1964], 5_f32), ([1536, 960], 3.), ([1513, 983], 2.)] {
             let [w, h] = pixels.map(|px| (px as f32 / scale).ceil());
             let [x, y, lw, lh] = Layout::new(w, h).logo_bounds(pixels, scale);
-            assert_eq!(
-                [(x + lw / 2.) * scale, (y + lh / 2.) * scale],
-                pixels.map(|px| px as f32 / 2.)
-            );
+            assert_eq!(lh, lw * LOGO_HEIGHT);
+            let center = [x + lw * LOGO_CENTER_X, y + lw * LOGO_CENTER_Y];
+            for (coord, px) in center.into_iter().zip(pixels) {
+                assert!((coord * scale - px as f32 / 2.).abs() < 0.001);
+            }
         }
     }
     #[test]
