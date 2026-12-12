@@ -21,6 +21,7 @@ use winit::keyboard::KeyCode;
 
 pub fn provider() -> MenuProvider {
     MenuProvider {
+        owner: "mcui",
         home: || Arc::new(Home::default()),
         utility,
         draw_utility: arrow,
