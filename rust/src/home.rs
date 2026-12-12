@@ -213,7 +213,6 @@ struct State {
     started: bool,
     loading: Option<mpsc::Receiver<Library>>,
     grid: Grid,
-    dialog: Option<Dialog>,
 }
 impl State {
     fn count(&self) -> usize {
@@ -370,8 +369,22 @@ fn launch(title: &mut Title, choice: Option<Choice>) -> Action {
             }
         }
         Some(Choice::ManageServer(index, previous, action)) if title.allows_multiplayer => {
-            if !title.skip_multiplayer_warning {
-                title.open_server_list();
+            let saved = servers::load(&multiplayer::servers_file(&title.saves));
+            let Some(entry) = saved
+                .get(index)
+                .filter(|s| s.ip == previous.ip && s.name == previous.name)
+            else {
+                title.worlds_changed();
+                return Action::None;
+            };
+            if action == RowAction::Edit {
+                title.set_mode(Mode::Multiplayer(Screen::Edit {
+                    index: Some(index),
+                    name: entry.name.clone(),
+                    address: entry.ip.clone(),
+                    focus: 0,
+                    packs: entry.accept_textures,
+                }));
                 return Action::None;
             }
             let mut list = Screen::list(&title.saves);
@@ -388,9 +401,8 @@ fn launch(title: &mut Title, choice: Option<Choice>) -> Action {
                 }
                 *selected = Some(index);
             }
-            // Use the real Edit and ConfirmDelete screens. No server or world
-            // data is ever written by the mod, including on double-click.
-            let button = if action == RowAction::Edit { 43 } else { 44 };
+            // Horizon retains the selected record behind its delete confirmation.
+            let button = 44;
             if let multiplayer::Outcome::Open(next) =
                 list.click(Some(button), 0., 0., (0., 0.), &title.saves)
             {
@@ -587,36 +599,12 @@ impl MainMenu for Home {
     fn buttons(&self, title: &Title, width: f32, height: f32) -> Vec<Button> {
         let status = utility();
         let mp = title.allows_multiplayer;
-        let dialog = self.0.lock().unwrap_or_else(|e| e.into_inner()).dialog;
-        let buttons = if let Some(d) = dialog {
-            d.buttons(width, height)
-        } else {
-            Layout::new(width, height).buttons(status.is_some())
-        };
-        buttons
+        Layout::new(width, height)
+            .buttons(status.is_some())
             .into_iter()
             .map(|(id, r)| match id {
-                PLUS => control(id, r, tr("mcui.plus", "Add"), "add", true),
-                MORE => control(id, r, tr("mcui.more", "Manage"), "manage", true),
-                WORLD_TAB => control(id, r, tr("mcui.world", "World"), "world-tab", true),
-                SERVER_TAB => control(id, r, tr("mcui.server", "Server"), "server-tab", mp),
-                CANCEL => control(id, r, tr("gui.cancel", "Cancel"), "cancel", true),
                 NEW => control(id, r, tr("mcui.new", "New World"), "create-world", true),
                 ADD => control(id, r, tr("mcui.add", "Add Server"), "add-server", mp),
-                WORLDS => control(
-                    id,
-                    r,
-                    tr("mcui.worlds.manage", "Manage Worlds"),
-                    "manage-worlds",
-                    true,
-                ),
-                SERVERS => control(
-                    id,
-                    r,
-                    tr("mcui.servers.manage", "Manage Servers"),
-                    "manage-servers",
-                    mp,
-                ),
                 UPDATE => {
                     let update = status.as_ref().expect("visible utility");
                     control(id, r, update.label.clone(), "update", update.enabled)
@@ -628,8 +616,8 @@ impl MainMenu for Home {
 
     fn tooltip(&self, id: u8) -> Option<String> {
         Some(match id {
-            PLUS => tr("mcui.plus", "Add"),
-            MORE => tr("mcui.more", "Manage"),
+            NEW => tr("selectWorld.create", "Create New World"),
+            ADD => tr("mcui.add", "Add Server"),
             UPDATE if !matches!(update::status(), Phase::Ready(_)) => utility()?.label,
             _ => return None,
         })
@@ -637,8 +625,43 @@ impl MainMenu for Home {
 
     fn contents(&self, atlas: &HudAtlas, batch: &mut HudBatch, button: &Button) -> bool {
         let icon = match button.id {
-            PLUS => "+",
-            MORE => "...",
+            NEW => "+",
+            ADD => {
+                let links = [
+                    "......####..",
+                    ".....######.",
+                    "....##....##",
+                    "....#.....##",
+                    ".....##..##.",
+                    "....#######.",
+                    ".#######....",
+                    ".##..##.....",
+                    "##.....#....",
+                    "##....##....",
+                    ".######.....",
+                    "..####......",
+                ];
+                for (dy, line) in links.iter().enumerate() {
+                    for (dx, _) in line.bytes().enumerate().filter(|(_, c)| *c == b'#') {
+                        let x = button.x + 4. + dx as f32;
+                        let y = button.y + 4. + dy as f32;
+                        batch.fill(atlas, x, y + 1., 1., 1., rgba(35, 35, 35, 220));
+                        batch.fill(
+                            atlas,
+                            x,
+                            y,
+                            1.,
+                            1.,
+                            if button.enabled {
+                                u32::MAX
+                            } else {
+                                rgba(160, 160, 160, 255)
+                            },
+                        );
+                    }
+                }
+                return true;
+            }
             UPDATE => {
                 let (x, y, w) = (button.x, button.y, button.w);
                 let green = if button.enabled {
@@ -700,7 +723,6 @@ impl MainMenu for Home {
         let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
         state.refresh(title, layout);
         let area = layout.area;
-        let dialog = state.dialog;
         let mut row_tip = None;
         let total = state.count();
         if total == 0 {
@@ -733,7 +755,7 @@ impl MainMenu for Home {
             }
             let rect = layout.tile(slot);
             let Rect { x, y, w, h } = rect;
-            let hovered = dialog.is_none() && rect.contains(cursor);
+            let hovered = rect.contains(cursor);
             card_frame(atlas, batch, rect, state.grid.selected == Some(i), hovered);
             let px = x + 4.;
             let py = y + 4.;
@@ -825,42 +847,6 @@ impl MainMenu for Home {
                 }
             }
         }
-        if let Some(d) = dialog {
-            let p = Dialog::panel(batch.width, batch.height);
-            batch.fill(atlas, 0., 0., batch.width, batch.height, rgba(0, 0, 0, 154));
-            batch.fill(
-                atlas,
-                p.x - 1.,
-                p.y - 1.,
-                p.w + 2.,
-                p.h + 2.,
-                rgba(10, 10, 10, 255),
-            );
-            batch.fill(atlas, p.x, p.y, p.w, p.h, rgba(45, 45, 45, 255));
-            batch.fill(
-                atlas,
-                p.x + if d.server { 112. } else { 8. },
-                p.y + 28.,
-                100.,
-                2.,
-                rgba(137, 220, 95, 255),
-            );
-            let text = match d.action() {
-                NEW => tr("mcui.create.hint", "Create a singleplayer world"),
-                ADD => tr("mcui.server.hint", "Save a multiplayer server"),
-                WORLDS => tr("mcui.worlds.manage", "Manage Worlds"),
-                _ => tr("mcui.servers.manage", "Manage Servers"),
-            };
-            let text = fit(atlas, &text, 204.);
-            batch.text(
-                atlas,
-                &text,
-                p.x + ((p.w - HudBatch::text_width(atlas, &text)) / 2.).floor(),
-                p.y + 39.,
-                u32::MAX,
-                true,
-            );
-        }
         if let Some((tip, r)) = row_tip {
             let lines = atlas
                 .font
@@ -876,50 +862,24 @@ impl MainMenu for Home {
         size: (f32, f32),
         button: Option<u8>,
     ) -> Action {
-        {
-            let mut s = self.0.lock().unwrap_or_else(|e| e.into_inner());
-            title.focused_button = None;
-            if let Some(mut d) = s.dialog {
-                match button {
-                    Some(WORLD_TAB | SERVER_TAB) => {
-                        d.server = button == Some(SERVER_TAB) && title.allows_multiplayer;
-                        s.dialog = Some(d);
-                        return Action::None;
-                    }
-                    Some(id) if id == d.action() => s.dialog = None,
-                    _ => {
-                        if button == Some(CANCEL) || !Dialog::panel(size.0, size.1).contains(cursor)
-                        {
-                            s.dialog = None;
-                        }
-                        return Action::None;
-                    }
-                }
-            } else if matches!(button, Some(PLUS | MORE)) {
-                s.grid.cancel_press();
-                s.dialog = Some(Dialog {
-                    manage: button == Some(MORE),
-                    server: false,
-                });
-                return Action::None;
-            }
+        title.focused_button = None;
+        if button.is_some() {
+            self.0
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .grid
+                .cancel_press();
         }
         match button {
             Some(NEW) => title.open_new_world(),
-            Some(WORLDS) => title.enter_singleplayer(),
-            Some(SERVERS) if title.allows_multiplayer => title.open_server_list(),
             Some(ADD) if title.allows_multiplayer => {
-                if title.skip_multiplayer_warning {
-                    title.set_mode(Mode::Multiplayer(Screen::Edit {
-                        index: None,
-                        name: tr("selectServer.defaultName", "Minecraft Server"),
-                        address: String::new(),
-                        focus: 1,
-                        packs: None,
-                    }));
-                } else {
-                    title.open_server_list();
-                }
+                title.set_mode(Mode::Multiplayer(Screen::Edit {
+                    index: None,
+                    name: tr("selectServer.defaultName", "Minecraft Server"),
+                    address: String::new(),
+                    focus: 1,
+                    packs: None,
+                }));
             }
             Some(UPDATE) if update::press() => return Action::Quit,
             None => {
@@ -938,10 +898,8 @@ impl MainMenu for Home {
     fn scroll(&self, delta: f32, _cursor: (f32, f32), size: (f32, f32)) {
         let layout = Layout::new(size.0, size.1);
         let mut s = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        if s.dialog.is_none() {
-            let total = s.count();
-            s.grid.scroll(delta, total, layout);
-        }
+        let total = s.count();
+        s.grid.scroll(delta, total, layout);
     }
 
     fn arrow(&self, key: KeyCode, size: (f32, f32)) -> bool {
@@ -954,9 +912,6 @@ impl MainMenu for Home {
             _ => return false,
         };
         let mut s = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        if s.dialog.is_some() {
-            return false;
-        }
         let total = s.count();
         s.grid.arrow(delta, total, layout);
         true
@@ -964,12 +919,8 @@ impl MainMenu for Home {
 
     fn confirm(&self, title: &mut Title) -> Action {
         let s = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        let dialog = s.dialog;
         let choice = s.library.worlds.first().cloned().map(Choice::World);
         drop(s);
-        if let Some(d) = dialog {
-            return self.press(title, (0., 0.), (0., 0.), Some(d.action()));
-        }
         launch(title, choice)
     }
 
@@ -978,17 +929,6 @@ impl MainMenu for Home {
         key: KeyCode,
         _modifiers: winit::keyboard::ModifiersState,
     ) -> Option<Action> {
-        if key == KeyCode::Escape
-            && self
-                .0
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .dialog
-                .take()
-                .is_some()
-        {
-            return Some(Action::None);
-        }
         (key == KeyCode::Escape).then_some(Action::Options)
     }
 
@@ -996,9 +936,12 @@ impl MainMenu for Home {
         false
     }
 
+    fn manages_library(&self) -> bool {
+        true
+    }
+
     fn invalidate(&self) {
         let mut s = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        s.dialog = None;
         s.started = false;
         s.loading = None;
     }

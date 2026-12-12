@@ -1,59 +1,7 @@
 //! The grid, keyboard focus and pointer tests use the same scaled GUI pixels.
 use std::time::{Duration, Instant};
-pub const PLUS: u8 = 158;
-pub const MORE: u8 = 159;
-pub const WORLD_TAB: u8 = 160;
-pub const SERVER_TAB: u8 = 161;
-pub const CANCEL: u8 = 162;
-#[derive(Clone, Copy)]
-pub struct Dialog {
-    pub manage: bool,
-    pub server: bool,
-}
-impl Dialog {
-    pub fn action(self) -> u8 {
-        match (self.manage, self.server) {
-            (false, false) => NEW,
-            (false, true) => ADD,
-            (true, false) => WORLDS,
-            (true, true) => SERVERS,
-        }
-    }
-    pub fn panel(w: f32, h: f32) -> Rect {
-        Rect {
-            x: (w * 0.5).floor() - 110.,
-            y: (h * 0.5).floor() - 42.,
-            w: 220.,
-            h: 84.,
-        }
-    }
-    pub fn buttons(self, w: f32, h: f32) -> Vec<(u8, Rect)> {
-        let p = Self::panel(w, h);
-        [
-            (WORLD_TAB, 8., 8.),
-            (SERVER_TAB, 112., 8.),
-            (CANCEL, 8., 56.),
-            (self.action(), 112., 56.),
-        ]
-        .into_iter()
-        .map(|(id, x, y)| {
-            (
-                id,
-                Rect {
-                    x: p.x + x,
-                    y: p.y + y,
-                    w: 100.,
-                    h: 20.,
-                },
-            )
-        })
-        .collect()
-    }
-}
 pub const NEW: u8 = 152;
-pub const WORLDS: u8 = 153;
 pub const ADD: u8 = 155;
-pub const SERVERS: u8 = 156;
 pub const UPDATE: u8 = 157;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -142,7 +90,7 @@ impl Layout {
     }
     pub fn buttons(self, update: bool) -> Vec<(u8, Rect)> {
         let mut buttons = vec![];
-        for (id, dx) in [(MORE, 44.), (PLUS, 20.)] {
+        for (id, dx) in [(NEW, 44.), (ADD, 20.)] {
             buttons.push((
                 id,
                 Rect {
@@ -325,23 +273,12 @@ mod tests {
         assert_eq!(g.first, 0);
     }
     #[test]
-    fn dialogs() {
+    fn shortcuts() {
         let l = Layout::new(320., 240.);
-        assert_eq!(l.buttons(false).len(), 2);
-        for (manage, server, id) in [
-            (true, true, SERVERS),
-            (true, false, WORLDS),
-            (false, false, NEW),
-            (false, true, ADD),
-        ] {
-            let d = Dialog { manage, server };
-            let b = d.buttons(320., 240.);
-            assert_eq!(b[3].0, id);
-            assert_eq!(b.len(), 4);
-            for (_, r) in b {
-                assert!(Dialog::panel(320., 240.).contains((r.x + r.w - 1., r.y + r.h - 1.)));
-            }
-        }
+        let buttons = l.buttons(false);
+        assert_eq!(buttons.len(), 2);
+        assert_eq!((buttons[0].0, buttons[1].0), (NEW, ADD));
+        assert!(buttons[0].1.x + 20. <= buttons[1].1.x);
     }
     #[test]
     fn navigation() {

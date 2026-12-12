@@ -1,14 +1,8 @@
 {
   "mcui.empty": "Пока нет миров или серверов",
-  "mcui.worlds": "Миры",
-  "mcui.servers": "Серверы",
   "mcui.saved": "Сохраненный сервер",
-  "mcui.worlds.manage": "Управление мирами",
-  "mcui.servers.manage": "Управление серверами",
   "mcui.new": "Создать мир",
   "mcui.add": "Добавить сервер",
-  "mcui.empty.worlds": "Миров пока нет",
-  "mcui.empty.servers": "Нет сохраненных серверов",
   "mcui.checking": "Загрузка...",
   "mcui.download": "Загрузка",
   "mcui.verify": "Проверка обновления",
@@ -17,11 +11,5 @@
   "mcui.world.locked": "Уже открыт",
   "mcui.world.corrupt": "Требуется восстановление",
   "mcui.world.incompatible": "Несовместимый мир",
-  "mcui.retry.short": "повтор",
-  "mcui.plus": "Добавить",
-  "mcui.more": "Управление",
-  "mcui.world": "Мир",
-  "mcui.server": "Сервер",
-  "mcui.create.hint": "Создать одиночный мир",
-  "mcui.server.hint": "Сохранить сетевой сервер"
+  "mcui.retry.short": "повтор"
 }
