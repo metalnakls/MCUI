@@ -137,9 +137,10 @@ pub fn actions(card: Rect) -> [(RowAction, Rect); 2] {
 
 #[derive(Default)]
 pub struct Grid {
-    pub first: usize,
+    position: f32,
+    target: f32,
     pub selected: Option<usize>,
-    wheel: f32,
+    last_frame: Option<Instant>,
     pressed: Option<(usize, Instant)>,
     columns: usize,
 }
@@ -149,57 +150,88 @@ impl Grid {
             .filter(|&i| i < total)
             .or_else(|| (total > 0).then_some(0));
         self.pressed = None;
-        self.first = self.first.min(layout.max_first(total));
         self.align(layout, total);
+        self.position = self.target;
+        self.last_frame = None;
     }
     pub fn align(&mut self, layout: Layout, total: usize) {
+        let end = layout.max_first(total) as f32;
         if self.columns != layout.cols {
+            let first = self.target.round() as usize;
             if let Some(i) = self
                 .selected
-                .filter(|&i| i >= self.first && i < self.first + self.columns)
+                .filter(|&i| i >= first && i < first + self.columns)
             {
-                self.first = self.first.max((i + 1).saturating_sub(layout.cols));
+                self.target = self.target.max((i + 1).saturating_sub(layout.cols) as f32);
             }
             self.columns = layout.cols;
             self.pressed = None;
         }
-        self.first = self.first.min(layout.max_first(total));
+        self.target = self.target.min(end);
+        self.position = self.position.min(end);
+    }
+    // Positions are measured in card strides, so resizing preserves the item
+    // under the pointer. Only a presented frame advances hit testing.
+    pub fn advance(&mut self, now: Instant) {
+        let Some(last) = self.last_frame.replace(now) else {
+            return;
+        };
+        let elapsed = now.saturating_duration_since(last).as_secs_f32();
+        let remaining = self.target - self.position;
+        self.position = if remaining.abs() < 0.0005 {
+            self.target
+        } else {
+            self.target - remaining * (-elapsed / 0.046).exp()
+        };
+    }
+    pub fn cards(
+        &self,
+        layout: Layout,
+        total: usize,
+    ) -> impl Iterator<Item = (usize, Rect)> + use<> {
+        let stride = layout.card + layout.gap;
+        let origin = layout.area.x - self.position * stride;
+        // Include partial cards beyond the logical safe rectangle. The GPU
+        // clips the outer edges at the actual framebuffer boundary.
+        let bleed = layout.width * 0.04 + 3.;
+        let start = ((-bleed - origin) / stride).floor().max(0.) as usize;
+        let stop = (((layout.width + bleed - origin) / stride).ceil() as usize).min(total);
+        (start..stop).map(move |index| {
+            let mut rect = layout.tile(0);
+            rect.x = origin + index as f32 * stride;
+            (index, rect)
+        })
     }
     pub fn scroll(&mut self, delta: f32, total: usize, layout: Layout) {
-        if !delta.is_finite() {
+        if !delta.is_finite() || total == 0 || delta == 0. {
             return;
         }
-        self.wheel += delta;
-        let steps = self.wheel.trunc();
-        self.wheel -= steps;
-        self.first = self
-            .first
-            .saturating_add_signed((-steps) as isize)
-            .min(layout.max_first(total));
-        if steps != 0. && total > 0 {
-            self.selected = Some(
-                self.selected
-                    .unwrap_or(self.first)
-                    .clamp(self.first, (self.first + layout.cols).min(total) - 1),
-            );
-            self.pressed = None;
-        }
+        self.align(layout, total);
+        self.target = (self.target - delta).clamp(0., layout.max_first(total) as f32);
+        let first = self.target.round() as usize;
+        self.selected = Some(
+            self.selected
+                .unwrap_or(first)
+                .clamp(first, (first + layout.cols).min(total) - 1),
+        );
+        self.pressed = None;
     }
     pub fn arrow(&mut self, delta: isize, total: usize, layout: Layout) {
         if total == 0 {
             return;
         }
+        self.align(layout, total);
         let index = self
             .selected
             .unwrap_or(0)
             .saturating_add_signed(delta)
             .min(total - 1);
         self.selected = Some(index);
-        self.wheel = 0.;
-        self.first = self
-            .first
-            .clamp((index + 1).saturating_sub(layout.cols), index)
-            .min(layout.max_first(total));
+        self.target = self
+            .target
+            .round()
+            .clamp((index + 1).saturating_sub(layout.cols) as f32, index as f32)
+            .min(layout.max_first(total) as f32);
         self.pressed = None;
     }
     pub fn press(&mut self, index: usize, now: Instant) -> bool {
@@ -258,22 +290,52 @@ mod tests {
         }
     }
     #[test]
+    fn smooth_edges() {
+        let l = Layout::new(512., 320.);
+        let mut g = Grid::default();
+        g.restore(None, 12, l);
+        let t = Instant::now();
+        g.advance(t);
+        g.scroll(-0.5, 12, l);
+        g.advance(t + Duration::from_millis(32));
+        assert!(g.position > 0. && g.position < 0.5);
+        let cards = g.cards(l, 12).collect::<Vec<_>>();
+        assert!(cards[0].1.x < 0. && cards[0].1.contains((0., l.area.y)));
+        assert!(cards.last().unwrap().1.contains((511., l.area.y)));
+        let mut fast = Grid::default();
+        fast.restore(None, 12, l);
+        fast.advance(t);
+        fast.scroll(-0.5, 12, l);
+        for i in 1..=4 {
+            fast.advance(t + Duration::from_millis(8 * i));
+        }
+        assert!((g.position - fast.position).abs() < 0.00001);
+        g.scroll(10., 12, l);
+        g.advance(t + Duration::from_millis(600));
+        assert!(g.position < 0.001);
+        g.scroll(-100., 12, l);
+        g.advance(t + Duration::from_millis(1200));
+        assert_eq!(g.cards(l, 12).last().unwrap().0, 11);
+        g.restore(None, 2, l);
+        assert_eq!(g.position, 0.);
+    }
+    #[test]
     fn horizontal() {
         let l = Layout::new(512., 320.);
         let mut g = Grid::default();
         g.restore(None, 8, l);
         assert!(!g.press(0, Instant::now()));
         g.scroll(-50., 8, l);
-        assert_eq!((g.first, g.selected), (4, Some(4)));
+        assert_eq!((g.target, g.selected), (4., Some(4)));
         assert!(!g.press(4, Instant::now()));
         g.arrow(-1, 8, l);
-        assert_eq!((g.first, g.selected), (3, Some(3)));
+        assert_eq!((g.target, g.selected), (3., Some(3)));
         g.scroll(50., 8, l);
-        assert_eq!(g.first, 0);
+        assert_eq!(g.target, 0.);
         g.align(Layout::new(320., 240.), 8);
-        assert_eq!(g.first, 1);
+        assert_eq!(g.target, 1.);
         g.restore(None, 2, l);
-        assert_eq!(g.first, 0);
+        assert_eq!(g.target, 0.);
     }
     #[test]
     fn shortcuts() {
@@ -291,16 +353,16 @@ mod tests {
         for _ in 0..4 {
             grid.scroll(-0.25, 13, l);
         }
-        assert_eq!(grid.first, 1);
+        assert_eq!(grid.target, 1.);
         grid.arrow(l.cols as isize, 13, l);
         assert_eq!(grid.selected, Some(1 + l.cols));
         grid.arrow(20, 13, l);
-        assert_eq!(grid.first, l.max_first(13));
+        assert_eq!(grid.target, l.max_first(13) as f32);
         let t = Instant::now();
         assert!(!grid.press(1, t));
         assert!(!grid.press(2, t));
         assert!(grid.press(2, t));
         grid.restore(None, 0, l);
-        assert_eq!((grid.first, grid.selected), (0, None));
+        assert_eq!((grid.target, grid.selected), (0., None));
     }
 }

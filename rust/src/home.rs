@@ -348,12 +348,7 @@ impl State {
             return None;
         }
         self.grid.align(layout, self.count());
-        for slot in 0..layout.capacity() {
-            let index = self.grid.first + slot;
-            if index >= self.count() {
-                break;
-            }
-            let rect = layout.tile(slot);
+        for (index, rect) in self.grid.cards(layout, self.count()) {
             if !rect.contains(cursor) {
                 continue;
             }
@@ -817,12 +812,8 @@ impl MainMenu for Home {
                 true,
             );
         }
-        for slot in 0..layout.capacity() {
-            let i = state.grid.first + slot;
-            if i >= total {
-                break;
-            }
-            let rect = layout.tile(slot);
+        state.grid.advance(Instant::now());
+        for (slot, (i, rect)) in state.grid.cards(layout, total).enumerate() {
             let Rect { x, y, w, h } = rect;
             let hovered = rect.contains(cursor);
             card_frame(atlas, batch, rect, state.grid.selected == Some(i), hovered);
