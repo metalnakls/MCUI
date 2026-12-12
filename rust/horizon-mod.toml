@@ -65,3 +65,10 @@ kind = "HEAD"
 target = "horizon_client::game::remote::client_level_tick::Game<'_>::tick_remote_level"
 helper = "src/armor.rs"
 bindings = [{ name = "game", ty = "&mut Game<'_>", value = "&mut *self" }]
+
+[[native.mixin]]
+id = "options_cursor"
+kind = "HEAD"
+target = "horizon_client::game::options::Game<'_>::open_options"
+helper = "src/options_cursor.rs"
+bindings = [{ name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" }]
