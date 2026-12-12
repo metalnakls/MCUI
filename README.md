@@ -34,3 +34,9 @@ directory and invoke the resulting test binary.
 rustc --edition 2024 --test "$HOME/mcr/mods/mcui/rust/src/layout.rs" -o mcui-layout-tests
 ./mcui-layout-tests
 ```
+
+`rust/src/update.rs` reads the launcher's per-session status at most four times
+per second. An explicit click arms only the version that was displayed. A
+failed save cancels the request. A successful shutdown writes `apply` for the
+worker, which independently checks the process exit, signature and archive.
+Retrying a failed check never requests a restart.
