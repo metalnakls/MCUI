@@ -1,7 +1,10 @@
 //! The grid, keyboard focus and pointer tests use the same scaled GUI pixels.
 use std::time::{Duration, Instant};
-pub const NEW: u8 = 152;
-pub const ADD: u8 = 155;
+pub const CREATE_WORLD: usize = 0;
+pub const ADD_SERVER: usize = 1;
+pub const FIRST_ENTRY: usize = 2;
+const TITLE_Y: f32 = 0.4;
+const ROW_Y: f32 = 0.6;
 pub const UPDATE: u8 = 157;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -42,8 +45,8 @@ impl Layout {
         let gap = if width < 430. { 7. } else { 10. };
         let logo_width = (width - 150.).clamp(80., 272.);
         let logo_height = logo_width * LOGO_HEIGHT;
-        let logo_y = h * 0.5 - logo_width * LOGO_CENTER_Y;
-        let top = logo_y + logo_height + 8.;
+        let logo_y = h * TITLE_Y - logo_width * LOGO_CENTER_Y;
+        let top = (h * ROW_Y).max(logo_y + logo_height + 8.);
         let usable = (width - 32.).min(940.);
         let bottom = h.floor() - 12.;
         let height = bottom - top;
@@ -54,11 +57,11 @@ impl Layout {
         let grid_width = (card + gap) * cols as f32 - gap;
         let area = Rect {
             x: ((width - grid_width) * 0.5).floor(),
-            y: bottom - card,
+            y: top,
             w: grid_width,
             h: card,
         };
-        let toolbar_y = h * 0.5 - 10.;
+        let toolbar_y = h * TITLE_Y - 10.;
         Self {
             cols,
             area,
@@ -74,7 +77,9 @@ impl Layout {
         self.cols
     }
     pub fn max_first(self, total: usize) -> usize {
-        total.saturating_sub(self.cols)
+        total
+            .saturating_sub(self.cols)
+            .max(if total > FIRST_ENTRY { FIRST_ENTRY } else { 0 })
     }
     pub fn tile(self, slot: usize) -> Rect {
         let stride = self.card + self.gap;
@@ -86,7 +91,8 @@ impl Layout {
         }
     }
     pub fn logo_bounds(self, pixels: [u32; 2], scale: f32) -> [f32; 4] {
-        let [cx, cy] = pixels.map(|px| px as f32 / (2. * scale));
+        let cx = pixels[0] as f32 * 0.5 / scale;
+        let cy = pixels[1] as f32 * TITLE_Y / scale;
         let w = self.logo_width;
         [
             cx - w * LOGO_CENTER_X,
@@ -100,23 +106,6 @@ impl Layout {
     }
     pub fn buttons(self, update: bool) -> Vec<(u8, Rect)> {
         let mut buttons = vec![];
-        let mut action_y = self.area.y - 28.;
-        if self.area.x + self.area.w - 44. < self.logo_x() + self.logo_width + 72.
-            && action_y < self.logo_y + self.logo_width * LOGO_HEIGHT + 4.
-        {
-            action_y = self.logo_y.floor() - 26.;
-        }
-        for (id, dx) in [(NEW, 44.), (ADD, 20.)] {
-            buttons.push((
-                id,
-                Rect {
-                    x: self.area.x + self.area.w - dx,
-                    y: action_y,
-                    w: 20.,
-                    h: 20.,
-                },
-            ));
-        }
         if update {
             buttons.push((
                 UPDATE,
@@ -161,6 +150,22 @@ pub struct Grid {
     columns: usize,
 }
 impl Grid {
+    pub fn open_home(&mut self, selected: Option<usize>, total: usize, layout: Layout) {
+        let first = if total > FIRST_ENTRY {
+            FIRST_ENTRY
+        } else {
+            CREATE_WORLD
+        };
+        self.target = first as f32;
+        self.restore(selected.or(Some(first)), total, layout);
+        if let Some(i) = self.selected {
+            self.target = self
+                .target
+                .clamp((i + 1).saturating_sub(layout.cols) as f32, i as f32);
+            self.position = self.target;
+        }
+    }
+
     pub fn restore(&mut self, selected: Option<usize>, total: usize, layout: Layout) {
         self.selected = selected
             .filter(|&i| i < total)
@@ -280,20 +285,17 @@ mod tests {
         ] {
             let l = Layout::new(w, h);
             assert!(l.capacity() <= 32 && l.area.x >= 9. && l.area.y + l.area.h <= h - 4.);
-            assert_eq!(l.area.y + l.card, h - 12.);
+            assert_eq!(l.area.y, h * 0.6);
             let lh = l.logo_width * LOGO_HEIGHT;
             assert!(l.logo_y >= 6. && l.logo_y + lh + 8. <= l.area.y);
             if w >= 422. {
                 assert_eq!(l.logo_width, 272.);
             }
             let buttons = l.buttons(true);
-            let update = buttons[2].1;
-            assert!(
-                update.x + update.w <= buttons[0].1.x
-                    || update.y + update.h <= buttons[0].1.y
-                    || buttons[0].1.y + 20. <= update.y
-            );
-            assert_eq!(l.logo_y + l.logo_width * LOGO_CENTER_Y, h * 0.5);
+            let update = buttons[0].1;
+            assert_eq!(update.y + 10., h * 0.4);
+            assert!(update.y + update.h <= l.area.y);
+            assert!((l.logo_y + l.logo_width * LOGO_CENTER_Y - h * 0.4).abs() < 0.001);
             assert_eq!(l.logo_x() + l.logo_width * LOGO_CENTER_X, w * 0.5);
             assert!(l.tile(l.capacity() - 1).x + l.card <= w - 8.);
             assert!(update.x + update.w <= w);
@@ -314,9 +316,8 @@ mod tests {
             let [x, y, lw, lh] = Layout::new(w, h).logo_bounds(pixels, scale);
             assert_eq!(lh, lw * LOGO_HEIGHT);
             let center = [x + lw * LOGO_CENTER_X, y + lw * LOGO_CENTER_Y];
-            for (coord, px) in center.into_iter().zip(pixels) {
-                assert!((coord * scale - px as f32 / 2.).abs() < 0.001);
-            }
+            assert!((center[0] * scale - pixels[0] as f32 * 0.5).abs() < 0.001);
+            assert!((center[1] * scale - pixels[1] as f32 * 0.4).abs() < 0.001);
         }
     }
     #[test]
@@ -368,12 +369,30 @@ mod tests {
         assert_eq!(g.target, 0.);
     }
     #[test]
-    fn shortcuts() {
-        let l = Layout::new(320., 240.);
-        let buttons = l.buttons(false);
-        assert_eq!(buttons.len(), 2);
-        assert_eq!((buttons[0].0, buttons[1].0), (NEW, ADD));
-        assert!(buttons[0].1.x + 20. <= buttons[1].1.x);
+    fn home_starts_on_latest_even_with_one_entry() {
+        let l = Layout::new(604., 392.);
+        assert!(l.buttons(false).is_empty());
+        for total in [3, 4, 12] {
+            let mut g = Grid::default();
+            g.open_home(None, total, l);
+            assert_eq!(g.selected, Some(FIRST_ENTRY));
+            assert_eq!(
+                g.cards(l, total)
+                    .find(|(i, _)| *i == FIRST_ENTRY)
+                    .unwrap()
+                    .1
+                    .x,
+                l.area.x
+            );
+            g.arrow(-1, total, l);
+            assert_eq!(g.selected, Some(ADD_SERVER));
+            g.arrow(-1, total, l);
+            assert_eq!((g.selected, g.target), (Some(CREATE_WORLD), 0.));
+        }
+        let mut g = Grid::default();
+        g.open_home(None, FIRST_ENTRY, l);
+        assert_eq!((g.selected, g.position), (Some(CREATE_WORLD), 0.));
+        assert_eq!(g.cards(l, FIRST_ENTRY).count(), 2);
     }
     #[test]
     fn navigation() {

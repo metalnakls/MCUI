@@ -298,7 +298,7 @@ struct State {
 }
 impl State {
     fn count(&self) -> usize {
-        self.library.worlds.len() + self.library.servers.len()
+        FIRST_ENTRY + self.library.order.len()
     }
     fn refresh(&mut self, title: &Title, layout: Layout) {
         self.grid.align(layout, self.count());
@@ -340,7 +340,7 @@ impl State {
             .grid
             .selected
             .and_then(|slot| {
-                let i = *self.library.order.get(slot)?;
+                let i = *self.library.order.get(slot.checked_sub(FIRST_ENTRY)?)?;
                 if let Some(w) = self.library.worlds.get(i) {
                     library.worlds.iter().position(|new| new.folder == w.folder)
                 } else {
@@ -352,17 +352,24 @@ impl State {
                         .map(|j| library.worlds.len() + j)
                 }
             })
-            .and_then(|index| library.order.iter().position(|&i| i == index));
+            .and_then(|index| library.order.iter().position(|&i| i == index))
+            .map(|index| FIRST_ENTRY + index);
         self.loading = None;
         self.library = library;
-        self.grid.restore(current, self.count(), layout);
+        self.grid.open_home(current, self.count(), layout);
     }
 
     fn choice(&self) -> Option<Choice> {
         if self.loading.is_some() {
             return None;
         }
-        let i = *self.library.order.get(self.grid.selected?)?;
+        let slot = self.grid.selected?;
+        match slot {
+            CREATE_WORLD => return Some(Choice::Create),
+            ADD_SERVER => return Some(Choice::Add),
+            _ => {}
+        }
+        let i = *self.library.order.get(slot - FIRST_ENTRY)?;
         if let Some(w) = self.library.worlds.get(i) {
             return w.can_play().then(|| Choice::World(w.clone()));
         }
@@ -381,10 +388,15 @@ impl State {
             if !rect.contains(cursor) {
                 continue;
             }
+            if index < FIRST_ENTRY {
+                self.grid.cancel_press();
+                self.grid.selected = Some(index);
+                return self.choice();
+            }
             if let Some((action, _)) = actions(rect).into_iter().find(|(_, r)| r.contains(cursor)) {
                 self.grid.cancel_press();
                 self.grid.selected = Some(index);
-                let index = self.library.order[index];
+                let index = self.library.order[index - FIRST_ENTRY];
                 if let Some(w) = self.library.worlds.get(index) {
                     return Some(Choice::ManageWorld(w.clone(), action));
                 }
@@ -395,7 +407,7 @@ impl State {
                     action,
                 ));
             }
-            if self.library.order[index] < self.library.worlds.len() {
+            if self.library.order[index - FIRST_ENTRY] < self.library.worlds.len() {
                 self.grid.cancel_press();
                 self.grid.selected = Some(index);
                 return self.choice();
@@ -412,6 +424,8 @@ impl State {
 }
 
 enum Choice {
+    Create,
+    Add,
     World(WorldEntry),
     Server(String),
     ManageWorld(WorldEntry, RowAction),
@@ -420,6 +434,17 @@ enum Choice {
 
 fn launch(title: &mut Title, choice: Option<Choice>) -> Action {
     match choice {
+        Some(Choice::Create) => title.open_new_world(),
+        Some(Choice::Add) if title.allows_multiplayer => {
+            title.set_mode(Mode::Multiplayer(Screen::Edit {
+                index: None,
+                name: tr("selectServer.defaultName", "Minecraft Server"),
+                address: String::new(),
+                focus: 1,
+                packs: None,
+            }));
+        }
+
         Some(Choice::World(previous)) => {
             // Revalidate the exact selection before opening, even if a save was
             // replaced or locked after it was listed. Never create a missing save.
@@ -546,6 +571,59 @@ fn fit(atlas: &HudAtlas, s: &str, width: f32) -> String {
     }
     result.push_str("...");
     result
+}
+
+// Use the installed block texture only when there is no saved home view.
+// The panorama occupies the bottom half of the shared image, maps the top left.
+fn dirt_backdrop(title: &Title, atlas: &HudAtlas, batch: &mut HudBatch) {
+    static TILE: std::sync::OnceLock<Option<Vec<u8>>> = std::sync::OnceLock::new();
+    let start = batch.vertices.len();
+    let [w, h] = batch.physical_size.map(|n| n as f32 / batch.scale);
+    let tile = TILE.get_or_init(|| {
+        let root = std::env::var_os("MCR_RESOURCES_DIR")
+            .map(PathBuf::from)
+            .or_else(|| title.saves.parent().map(|p| p.join("resources")))?;
+        let bytes = std::fs::read(root.join("assets/minecraft/textures/block/dirt.png")).ok()?;
+        let (width, height, rgba) = horizon_client::hud::decode_bytes(&bytes).ok()?;
+        (width == 16 && height == 16).then_some(rgba)
+    });
+    let uv = if let Some(r) = atlas.sprites.get("block/dirt") {
+        Some([r.u0, r.v0, r.u1, r.v1])
+    } else if let (Some(bytes), Some(r)) = (tile, atlas.sprites.get("horizon/modimage")) {
+        let (aw, ah) = (atlas.width as f32, atlas.height as f32);
+        let x = (r.u0 * aw).round() as u32 + 1008;
+        let y = (r.v0 * ah).round() as u32 + 496;
+        batch.patches.push(horizon_client::font::Patch {
+            x,
+            y,
+            width: 16,
+            height: 16,
+            rgba: bytes.to_vec(),
+        });
+        Some([
+            x as f32 / aw,
+            y as f32 / ah,
+            (x + 16) as f32 / aw,
+            (y + 16) as f32 / ah,
+        ])
+    } else {
+        None
+    };
+    if let Some([u, v, right, bottom]) = uv {
+        for j in 0..(h / 32.).ceil() as usize {
+            for i in 0..(w / 32.).ceil() as usize {
+                let (x, y) = (i as f32 * 32., j as f32 * 32.);
+                batch.quad(
+                    [[x, y], [x + 32., y], [x + 32., y + 32.], [x, y + 32.]],
+                    [[u, v], [right, v], [right, bottom], [u, bottom]],
+                    rgba(64, 64, 64, 255),
+                );
+            }
+        }
+    } else {
+        batch.fill(atlas, 0., 0., w, h, rgba(35, 25, 18, 255));
+    }
+    batch.keep_window_space(start);
 }
 
 fn card_frame(atlas: &HudAtlas, batch: &mut HudBatch, r: Rect, selected: bool, hovered: bool) {
@@ -701,18 +779,19 @@ fn draw_row_actions(
 }
 
 impl MainMenu for Home {
-    fn buttons(&self, title: &Title, width: f32, height: f32) -> Vec<Button> {
+    fn buttons(&self, _title: &Title, width: f32, height: f32) -> Vec<Button> {
         let status = utility();
-        let mp = title.allows_multiplayer;
         Layout::new(width, height)
             .buttons(status.is_some())
             .into_iter()
             .map(|(id, r)| match id {
-                NEW => control(id, r, tr("mcui.new", "New World"), "create-world", true),
-                ADD => control(id, r, tr("mcui.add", "Add Server"), "add-server", mp),
                 UPDATE => {
                     let update = status.as_ref().expect("visible utility");
-                    let rect = if update.enabled { Rect { w: 60., ..r } } else { r };
+                    let rect = if update.enabled {
+                        Rect { w: 60., ..r }
+                    } else {
+                        r
+                    };
                     control(id, rect, update.label.clone(), "update", update.enabled)
                 }
                 _ => unreachable!(),
@@ -722,42 +801,13 @@ impl MainMenu for Home {
 
     fn tooltip(&self, id: u8) -> Option<String> {
         Some(match id {
-            NEW => tr("selectWorld.create", "Create New World"),
-            ADD => tr("mcui.add", "Add Server"),
             UPDATE if !matches!(update::status(), Phase::Ready(_)) => utility()?.label,
             _ => return None,
         })
     }
 
     fn contents(&self, atlas: &HudAtlas, batch: &mut HudBatch, button: &Button) -> bool {
-        let icon = match button.id {
-            NEW => "+",
-            ADD => {
-                let links = [
-                    "....###.", "...#...#", "..#....#", "..#.#.#.", ".#.#.#..", "#....#..",
-                    "#...#...", ".###....",
-                ];
-                let ink = if button.enabled {
-                    u32::MAX
-                } else {
-                    rgba(160, 160, 160, 255)
-                };
-                for (offset, color) in [(1., rgba(55, 55, 55, 255)), (0., ink)] {
-                    for (dy, line) in links.iter().enumerate() {
-                        for (dx, _) in line.bytes().enumerate().filter(|(_, c)| *c == b'#') {
-                            batch.fill(
-                                atlas,
-                                button.x + 6. + dx as f32 + offset,
-                                button.y + 6. + dy as f32 + offset,
-                                1.,
-                                1.,
-                                color,
-                            );
-                        }
-                    }
-                }
-                return true;
-            }
+        match button.id {
             UPDATE => {
                 let (x, y, w) = (button.x, button.y, button.w);
                 let green = if button.enabled {
@@ -804,34 +854,22 @@ impl MainMenu for Home {
                 batch.text(atlas, &caption, x, button.y + 6.0, u32::MAX, true);
                 return true;
             }
-            _ => return false,
-        };
-        let x = button.x + ((button.w - HudBatch::text_width(atlas, icon)) * 0.5).ceil();
-        batch.text(
-            atlas,
-            icon,
-            x,
-            button.y + 6.0,
-            if button.enabled {
-                u32::MAX
-            } else {
-                rgba(160, 160, 160, 255)
-            },
-            true,
-        );
-        true
+            _ => false,
+        }
     }
 
     fn draw(&self, title: &Title, atlas: &HudAtlas, batch: &mut HudBatch, cursor: (f32, f32)) {
         let layout = Layout::new(batch.width.ceil(), batch.height.ceil());
         let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
         state.refresh(title, layout);
+        let background = batch.vertices.len();
         #[cfg(mcr_mod = "show_my_world")]
         {
             use mod_show_my_world as smw;
             let id = state
                 .grid
                 .selected
+                .and_then(|i| i.checked_sub(FIRST_ENTRY))
                 .and_then(|i| state.library.order.get(i))
                 .and_then(|&i| {
                     if let Some(w) = state.library.worlds.get(i) {
@@ -852,6 +890,9 @@ impl MainMenu for Home {
                 horizon_client::font::Patch
             );
         }
+        if batch.vertices.len() == background {
+            dirt_backdrop(title, atlas, batch);
+        }
         // Only the decorative title stays in framebuffer space. Buttons and
         // their hit targets continue to share the safe-area transform.
         let start = batch.vertices.len();
@@ -862,12 +903,8 @@ impl MainMenu for Home {
         let area = layout.area;
         let mut row_tip = None;
         let total = state.count();
-        if total == 0 {
-            let text = if state.loading.is_some() {
-                tr("mcui.checking", "Loading...")
-            } else {
-                tr("mcui.empty", "No worlds or servers yet")
-            };
+        if state.loading.is_some() {
+            let text = tr("mcui.checking", "Loading...");
             batch.text(
                 atlas,
                 &text,
@@ -876,6 +913,7 @@ impl MainMenu for Home {
                 u32::MAX,
                 true,
             );
+            return;
         }
         state.grid.advance(Instant::now());
         for (slot, (i, rect)) in state.grid.cards(layout, total).enumerate() {
@@ -886,7 +924,61 @@ impl MainMenu for Home {
             let py = y + 4.;
             let pw = w - 8.;
             let ph = h - 32.;
-            let i = state.library.order[i];
+            if i < FIRST_ENTRY {
+                let enabled = i == CREATE_WORLD || title.allows_multiplayer;
+                let label = if i == CREATE_WORLD {
+                    tr("mcui.new", "New World")
+                } else {
+                    tr("mcui.add", "Add Server")
+                };
+                widgets::record_as(&label, [x, y, w, h], enabled, Kind::Row);
+                widgets::widget_cursor(hovered, enabled);
+                let ink = if enabled {
+                    rgba(48, 46, 41, 255)
+                } else {
+                    rgba(151, 148, 143, 255)
+                };
+                let glyph = if i == CREATE_WORLD {
+                    [
+                        "...##...", "...##...", "...##...", "########", "########", "...##...",
+                        "...##...", "...##...",
+                    ]
+                } else {
+                    [
+                        "....###.", "...#...#", "..#....#", "..#.#.#.", ".#.#.#..", "#....#..",
+                        "#...#...", ".###....",
+                    ]
+                };
+                let unit = (w / 32.).floor().max(2.);
+                let left = x + (w / 2.).floor() - 4. * unit;
+                let top = y + ((h - 12.) / 2.).floor() - 4. * unit;
+                for (dy, line) in glyph.iter().enumerate() {
+                    for (dx, _) in line.bytes().enumerate().filter(|(_, c)| *c == b'#') {
+                        batch.fill(
+                            atlas,
+                            left + dx as f32 * unit,
+                            top + dy as f32 * unit,
+                            unit,
+                            unit,
+                            ink,
+                        );
+                    }
+                }
+                let text = fit(atlas, &label, pw);
+                batch.text(
+                    atlas,
+                    &text,
+                    x + ((w - HudBatch::text_width(atlas, &text)) / 2.).floor(),
+                    y + h - 17.,
+                    ink,
+                    false,
+                );
+                if hovered && text != label {
+                    row_tip = Some((label, rect));
+                }
+                continue;
+            }
+            let i = state.library.order[i - FIRST_ENTRY];
             let world = state.library.worlds.get(i);
             let (name, description, date, enabled, edit, delete) = if let Some(entry) = world {
                 let time: chrono::DateTime<chrono::Local> = entry.modified.into();
@@ -1005,16 +1097,6 @@ impl MainMenu for Home {
                 .cancel_press();
         }
         match button {
-            Some(NEW) => title.open_new_world(),
-            Some(ADD) if title.allows_multiplayer => {
-                title.set_mode(Mode::Multiplayer(Screen::Edit {
-                    index: None,
-                    name: tr("selectServer.defaultName", "Minecraft Server"),
-                    address: String::new(),
-                    focus: 1,
-                    packs: None,
-                }));
-            }
             Some(UPDATE) if update::press() => return Action::Quit,
             None => {
                 let choice = self
