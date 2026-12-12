@@ -1,5 +1,6 @@
 //! MCUI. All state and presentation is loaded from this native mod.
 #![deny(unsafe_code)]
+pub mod appearance;
 pub mod lan;
 pub mod layout;
 pub mod update;

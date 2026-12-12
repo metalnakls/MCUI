@@ -58,3 +58,10 @@ bindings = [
     { name = "applied", ty = "()", value = "$value" },
     { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
 ]
+
+[[native.mixin]]
+id = "armor_update"
+kind = "HEAD"
+target = "horizon_client::game::remote::client_level_tick::Game<'_>::tick_remote_level"
+helper = "src/armor.rs"
+bindings = [{ name = "game", ty = "&mut Game<'_>", value = "&mut *self" }]

@@ -69,3 +69,16 @@ Check the parser tests in rust/src/lan.rs. In an isolated profile, verify that
 cancel leaves the preference untouched, Apply persists it across shutdown, a
 different save stays private, and turning LAN off clears it. Live LAN checks
 require explicit network authorization.
+
+## Armor visibility
+
+MCUI sends the existing per-account Show Armor choice in the high bit of
+client information on the first joined tick and during play. Horizon stores the choice
+and draws each player using their own received flag. No equipment changes.
+Servers and proxies must forward the full skin customization byte. Horizon
+LAN also has its existing skin relay.
+
+Run `rustc --edition 2024 --test tools/armor.rs -o ~/mcr/target/dev/mcui-appearance-tests && ~/mcr/target/dev/mcui-appearance-tests` and build with `~/mcr/dev mods mcui`.
+With two clients compare third person and the other player's view on join,
+after toggling Show Armor in Skin Customization and after reconnecting.
+Check that changing a skin layer preserves the armor choice.
