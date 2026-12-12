@@ -19,6 +19,33 @@ use std::{
 };
 use winit::keyboard::KeyCode;
 
+// MainMenu::scroll receives an already-scaled vertical/list delta. For
+// precise Mac input use Horizon's hotbar conversion on the original event.
+// Keep line wheels, discrete scrolling and other screens on their normal path.
+thread_local! {
+    static TRACKPAD: std::cell::Cell<Option<f32>> = const { std::cell::Cell::new(None) };
+}
+pub fn trackpad(
+    event: &winit::event::WindowEvent,
+    scale: impl FnOnce() -> f64,
+    discrete: bool,
+    sensitivity: f32,
+) {
+    use winit::event::{MouseScrollDelta, WindowEvent};
+    TRACKPAD.set(None);
+    if cfg!(target_os = "macos")
+        && !discrete
+        && let WindowEvent::MouseWheel {
+            delta: MouseScrollDelta::PixelDelta(p),
+            ..
+        } = event
+    {
+        let (x, y) = horizon_client::mouse::macos_hotbar_pixel_scroll(p.x, p.y, scale());
+        let axis = if x.abs() > y.abs() { x } else { y };
+        TRACKPAD.set(Some(axis as f32 * sensitivity));
+    }
+}
+
 pub fn provider() -> MenuProvider {
     MenuProvider {
         owner: "mcui",
@@ -958,7 +985,8 @@ impl MainMenu for Home {
         let layout = Layout::new(size.0, size.1);
         let mut s = self.0.lock().unwrap_or_else(|e| e.into_inner());
         let total = s.count();
-        s.grid.scroll(delta, total, layout);
+        s.grid
+            .scroll(TRACKPAD.take().unwrap_or(delta), total, layout);
     }
 
     fn arrow(&self, key: KeyCode, size: (f32, f32)) -> bool {

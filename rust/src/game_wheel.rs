@@ -1,0 +1,13 @@
+fn mcui_game_wheel(event: &winit::event::WindowEvent, owner: &Game<'_>) {
+    crate::game::mcui_home::trackpad(
+        event,
+        || {
+            owner
+                .window
+                .as_ref()
+                .map_or(1.0, |window| window.scale_factor())
+        },
+        owner.settings.discrete_scroll,
+        owner.settings.mouse_wheel_sensitivity,
+    );
+}
