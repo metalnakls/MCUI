@@ -25,9 +25,8 @@ Fabric edition. Horizon supplies native widgets and the existing world and
 multiplayer flows. MCUI owns the home layout, focus, selection and scrolling.
 Worlds and servers share one horizontally scrolling row of square photo cards. Swipe sideways, scroll the wheel over the cards, or use Left and Right. The menu event hook preserves horizontal input before the client drops it. Pointer and keyboard navigation share scaled GUI coordinates. Escape or Command-comma opens Options from Home. Options includes Mods.
 The green update control sits beside the centered logo during a download
-and when ready. Each category has a + for creation and an overflow button for
-the normal management screen. Double-click or Enter opens the selection.
-The hover pencil and trash icons use the game's editor and confirmation screens. The launcher owns the network, signature checks and install.
+and when ready. The shared + and overflow controls open World and Server tabs for creation and management. Escape dismisses the dialog. The row stays at the bottom with world dates at the top right. Double-click or Enter opens the selection.
+The date gives way to the hover controls. The hover pencil and trash icons use the game's editor and confirmation screens. The launcher owns the network, signature checks and install.
 
 Run the layout tests with the workspace toolchain from an excluded build
 directory and invoke the resulting test binary.

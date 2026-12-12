@@ -130,6 +130,7 @@ struct State {
     started: bool,
     loading: Option<mpsc::Receiver<Library>>,
     grid: Grid,
+    dialog: Option<Dialog>,
 }
 impl State {
     fn count(&self) -> usize {
@@ -486,10 +487,20 @@ impl MainMenu for Home {
     fn buttons(&self, title: &Title, width: f32, height: f32) -> Vec<Button> {
         let status = utility();
         let mp = title.allows_multiplayer;
-        Layout::new(width, height)
-            .buttons(status.is_some())
+        let dialog = self.0.lock().unwrap_or_else(|e| e.into_inner()).dialog;
+        let buttons = if let Some(d) = dialog {
+            d.buttons(width, height)
+        } else {
+            Layout::new(width, height).buttons(status.is_some())
+        };
+        buttons
             .into_iter()
             .map(|(id, r)| match id {
+                PLUS => control(id, r, tr("mcui.plus", "Add"), "add", true),
+                MORE => control(id, r, tr("mcui.more", "Manage"), "manage", true),
+                WORLD_TAB => control(id, r, tr("mcui.world", "World"), "world-tab", true),
+                SERVER_TAB => control(id, r, tr("mcui.server", "Server"), "server-tab", mp),
+                CANCEL => control(id, r, tr("gui.cancel", "Cancel"), "cancel", true),
                 NEW => control(id, r, tr("mcui.new", "New World"), "create-world", true),
                 ADD => control(id, r, tr("mcui.add", "Add Server"), "add-server", mp),
                 WORLDS => control(
@@ -517,31 +528,44 @@ impl MainMenu for Home {
 
     fn tooltip(&self, id: u8) -> Option<String> {
         Some(match id {
-            WORLDS => tr("mcui.worlds.manage", "Manage Worlds"),
-            SERVERS => tr("mcui.servers.manage", "Manage Servers"),
-            ADD => tr("mcui.add", "Add Server"),
-            NEW => tr("mcui.new", "New World"),
-            UPDATE => utility()?.label,
+            PLUS => tr("mcui.plus", "Add"),
+            MORE => tr("mcui.more", "Manage"),
+            UPDATE if !matches!(update::status(), Phase::Ready(_)) => utility()?.label,
             _ => return None,
         })
     }
 
     fn contents(&self, atlas: &HudAtlas, batch: &mut HudBatch, button: &Button) -> bool {
         let icon = match button.id {
-            NEW | ADD => "+",
-            WORLDS | SERVERS => "...",
+            PLUS => "+",
+            MORE => "...",
             UPDATE => {
-                arrow(atlas, batch, button.x + 2.0, button.y);
+                let (x, y, w) = (button.x, button.y, button.w);
+                let green = if button.enabled {
+                    rgba(42, 124, 49, 255)
+                } else {
+                    rgba(47, 80, 56, 255)
+                };
+                batch.fill(atlas, x + 1., y + 1., w - 2., 18., green);
+                batch.fill(atlas, x + 1., y + 1., w - 2., 2., rgba(255, 255, 255, 54));
+                batch.fill(atlas, x + 1., y + 16., w - 2., 3., rgba(0, 0, 0, 66));
+                let ink = rgba(238, 255, 228, 255);
+                batch.fill(atlas, x + 9., y + 4., 2., 6., ink);
+                for i in 0..4 {
+                    let k = i as f32;
+                    batch.fill(atlas, x + 6. + k, y + 8. + k, 8. - 2. * k, 1., ink);
+                }
+                batch.fill(atlas, x + 6., y + 13., 8., 1., ink);
                 let caption = match update::status() {
                     Phase::Downloading(percent) => format!("{percent}%"),
                     Phase::Verifying => "...".to_string(),
                     Phase::Failed => tr("mcui.retry.short", "retry"),
                     _ => tr("mcui.update", "update"),
                 };
-                let room = button.w - 22.0;
+                let room = button.w - 20.0;
                 let caption = fit(atlas, &caption, room);
                 let x =
-                    button.x + 20.0 + ((room - HudBatch::text_width(atlas, &caption)) / 2.0).ceil();
+                    button.x + 16.0 + ((room - HudBatch::text_width(atlas, &caption)) / 2.0).ceil();
                 batch.text(atlas, &caption, x, button.y + 6.0, u32::MAX, true);
                 return true;
             }
@@ -576,19 +600,7 @@ impl MainMenu for Home {
         let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
         state.refresh(title, layout);
         let area = layout.area;
-        for (label, left) in [
-            (tr("mcui.worlds", "Worlds"), area.x),
-            (tr("mcui.servers", "Servers"), area.x + area.w - 96.),
-        ] {
-            batch.text(
-                atlas,
-                &fit(atlas, &label, 49.),
-                left,
-                area.y - 22.,
-                u32::MAX,
-                true,
-            );
-        }
+        let dialog = state.dialog;
         let mut row_tip = None;
         let total = state.count();
         if total == 0 {
@@ -621,7 +633,7 @@ impl MainMenu for Home {
             }
             let rect = layout.tile(slot);
             let Rect { x, y, w, h } = rect;
-            let hovered = rect.contains(cursor);
+            let hovered = dialog.is_none() && rect.contains(cursor);
             card_frame(atlas, batch, rect, state.grid.selected == Some(i), hovered);
             let px = x + 4.;
             let py = y + 4.;
@@ -667,24 +679,17 @@ impl MainMenu for Home {
                 multiplayer::draw_server_icon(atlas, batch, pixels, slot, origin, py);
                 batch.scale_since(start, origin, py, ph / 32., ph / 32.);
             }
-            if !date.is_empty() {
+            if !hovered && !date.is_empty() {
                 let dw = HudBatch::text_width(atlas, &date);
                 batch.fill(
                     atlas,
                     px + pw - dw - 6.,
-                    py + ph - 12.,
+                    py,
                     dw + 6.,
                     12.,
                     rgba(0, 0, 0, 156),
                 );
-                batch.text(
-                    atlas,
-                    &date,
-                    px + pw - dw - 3.,
-                    py + ph - 10.,
-                    u32::MAX,
-                    false,
-                );
+                batch.text(atlas, &date, px + pw - dw - 3., py + 2., u32::MAX, false);
             }
             let label = fit(atlas, name, pw);
             let detail = fit(atlas, &description, pw);
@@ -715,6 +720,42 @@ impl MainMenu for Home {
                 }
             }
         }
+        if let Some(d) = dialog {
+            let p = Dialog::panel(batch.width, batch.height);
+            batch.fill(atlas, 0., 0., batch.width, batch.height, rgba(0, 0, 0, 154));
+            batch.fill(
+                atlas,
+                p.x - 1.,
+                p.y - 1.,
+                p.w + 2.,
+                p.h + 2.,
+                rgba(10, 10, 10, 255),
+            );
+            batch.fill(atlas, p.x, p.y, p.w, p.h, rgba(45, 45, 45, 255));
+            batch.fill(
+                atlas,
+                p.x + if d.server { 112. } else { 8. },
+                p.y + 28.,
+                100.,
+                2.,
+                rgba(137, 220, 95, 255),
+            );
+            let text = match d.action() {
+                NEW => tr("mcui.create.hint", "Create a singleplayer world"),
+                ADD => tr("mcui.server.hint", "Save a multiplayer server"),
+                WORLDS => tr("mcui.worlds.manage", "Manage Worlds"),
+                _ => tr("mcui.servers.manage", "Manage Servers"),
+            };
+            let text = fit(atlas, &text, 204.);
+            batch.text(
+                atlas,
+                &text,
+                p.x + ((p.w - HudBatch::text_width(atlas, &text)) / 2.).floor(),
+                p.y + 39.,
+                u32::MAX,
+                true,
+            );
+        }
         if let Some((tip, r)) = row_tip {
             let lines = atlas
                 .font
@@ -730,6 +771,33 @@ impl MainMenu for Home {
         size: (f32, f32),
         button: Option<u8>,
     ) -> Action {
+        {
+            let mut s = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(mut d) = s.dialog {
+                match button {
+                    Some(WORLD_TAB | SERVER_TAB) => {
+                        d.server = button == Some(SERVER_TAB) && title.allows_multiplayer;
+                        s.dialog = Some(d);
+                        return Action::None;
+                    }
+                    Some(id) if id == d.action() => s.dialog = None,
+                    _ => {
+                        if button == Some(CANCEL) || !Dialog::panel(size.0, size.1).contains(cursor)
+                        {
+                            s.dialog = None;
+                        }
+                        return Action::None;
+                    }
+                }
+            } else if matches!(button, Some(PLUS | MORE)) {
+                s.grid.cancel_press();
+                s.dialog = Some(Dialog {
+                    manage: button == Some(MORE),
+                    server: false,
+                });
+                return Action::None;
+            }
+        }
         match button {
             Some(NEW) => title.open_new_world(),
             Some(WORLDS) => title.enter_singleplayer(),
@@ -765,7 +833,7 @@ impl MainMenu for Home {
         let layout = Layout::new(size.0, size.1);
         let mut s = self.0.lock().unwrap_or_else(|e| e.into_inner());
         let delta = SIDEWAYS.take().unwrap_or(delta);
-        if layout.area.contains(cursor) {
+        if s.dialog.is_none() && layout.area.contains(cursor) {
             let total = s.count();
             s.grid.scroll(delta, total, layout);
         }
@@ -781,17 +849,37 @@ impl MainMenu for Home {
             _ => return false,
         };
         let mut s = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if s.dialog.is_some() {
+            return false;
+        }
         let total = s.count();
         s.grid.arrow(delta, total, layout);
         true
     }
 
     fn confirm(&self, title: &mut Title) -> Action {
-        let choice = self.0.lock().unwrap_or_else(|e| e.into_inner()).choice();
+        let s = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let dialog = s.dialog;
+        let choice = s.choice();
+        drop(s);
+        if let Some(d) = dialog {
+            return self.press(title, (0., 0.), (0., 0.), Some(d.action()));
+        }
         launch(title, choice)
     }
 
     fn shortcut(&self, key: KeyCode, modifiers: winit::keyboard::ModifiersState) -> Option<Action> {
+        if key == KeyCode::Escape
+            && self
+                .0
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .dialog
+                .take()
+                .is_some()
+        {
+            return Some(Action::None);
+        }
         let options = key == KeyCode::Escape
             || (key == KeyCode::Comma && modifiers == winit::keyboard::ModifiersState::SUPER);
         options.then_some(Action::Options)
@@ -803,6 +891,7 @@ impl MainMenu for Home {
 
     fn invalidate(&self) {
         let mut s = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        s.dialog = None;
         s.started = false;
         s.loading = None;
     }

@@ -17,5 +17,11 @@
   "mcui.world.locked": "Already open",
   "mcui.world.corrupt": "Recovery required",
   "mcui.world.incompatible": "Incompatible world",
-  "mcui.retry.short": "retry"
+  "mcui.retry.short": "retry",
+  "mcui.plus": "Add",
+  "mcui.more": "Manage",
+  "mcui.world": "World",
+  "mcui.server": "Server",
+  "mcui.create.hint": "Create a singleplayer world",
+  "mcui.server.hint": "Save a multiplayer server"
 }

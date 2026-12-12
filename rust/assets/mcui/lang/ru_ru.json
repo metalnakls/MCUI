@@ -17,5 +17,11 @@
   "mcui.world.locked": "Уже открыт",
   "mcui.world.corrupt": "Требуется восстановление",
   "mcui.world.incompatible": "Несовместимый мир",
-  "mcui.retry.short": "повтор"
+  "mcui.retry.short": "повтор",
+  "mcui.plus": "Добавить",
+  "mcui.more": "Управление",
+  "mcui.world": "Мир",
+  "mcui.server": "Сервер",
+  "mcui.create.hint": "Создать одиночный мир",
+  "mcui.server.hint": "Сохранить сетевой сервер"
 }

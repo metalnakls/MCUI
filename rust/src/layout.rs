@@ -1,5 +1,55 @@
 //! The grid, keyboard focus and pointer tests use the same scaled GUI pixels.
 use std::time::{Duration, Instant};
+pub const PLUS: u8 = 158;
+pub const MORE: u8 = 159;
+pub const WORLD_TAB: u8 = 160;
+pub const SERVER_TAB: u8 = 161;
+pub const CANCEL: u8 = 162;
+#[derive(Clone, Copy)]
+pub struct Dialog {
+    pub manage: bool,
+    pub server: bool,
+}
+impl Dialog {
+    pub fn action(self) -> u8 {
+        match (self.manage, self.server) {
+            (false, false) => NEW,
+            (false, true) => ADD,
+            (true, false) => WORLDS,
+            (true, true) => SERVERS,
+        }
+    }
+    pub fn panel(w: f32, h: f32) -> Rect {
+        Rect {
+            x: (w * 0.5).floor() - 110.,
+            y: (h * 0.5).floor() - 42.,
+            w: 220.,
+            h: 84.,
+        }
+    }
+    pub fn buttons(self, w: f32, h: f32) -> Vec<(u8, Rect)> {
+        let p = Self::panel(w, h);
+        [
+            (WORLD_TAB, 8., 8.),
+            (SERVER_TAB, 112., 8.),
+            (CANCEL, 8., 56.),
+            (self.action(), 112., 56.),
+        ]
+        .into_iter()
+        .map(|(id, x, y)| {
+            (
+                id,
+                Rect {
+                    x: p.x + x,
+                    y: p.y + y,
+                    w: 100.,
+                    h: 20.,
+                },
+            )
+        })
+        .collect()
+    }
+}
 pub const NEW: u8 = 152;
 pub const WORLDS: u8 = 153;
 pub const ADD: u8 = 155;
@@ -37,9 +87,8 @@ impl Layout {
         let width = w.floor();
         let gap = if width < 430. { 7. } else { 10. };
         let logo_width = (width - 164.).clamp(80., 200.);
-        let logo_y = ((h - 230.) * 0.36).floor().max(6.);
-        let toolbar_y = logo_y + (logo_width * 22. / 256.).floor() - 10.;
-        let top = logo_y + (logo_width * 44. / 256.).ceil() + 35.;
+        let logo_height = (logo_width * 44. / 256.).ceil();
+        let top = 6. + logo_height + 35.;
         let usable = (width - 32.).min(940.);
         let bottom = h.floor() - 19.; // Scroll indicator and bottom inset
         let height = bottom - top;
@@ -47,6 +96,8 @@ impl Layout {
         let card = (((usable + gap) / cols as f32 - gap).min(height))
             .floor()
             .clamp(60., 128.);
+        let logo_y = bottom - card - 35. - logo_height;
+        let toolbar_y = logo_y + (logo_width * 22. / 256.).floor() - 10.;
         let grid_width = (card + gap) * cols as f32 - gap;
         let area = Rect {
             x: ((width - grid_width) * 0.5).floor(),
@@ -85,21 +136,16 @@ impl Layout {
     }
     pub fn buttons(self, update: bool) -> Vec<(u8, Rect)> {
         let mut buttons = vec![];
-        for (anchor, more, new) in [
-            (self.area.x + 96., WORLDS, NEW),
-            (self.area.x + self.area.w, SERVERS, ADD),
-        ] {
-            for (id, dx) in [(more, 44.), (new, 20.)] {
-                buttons.push((
-                    id,
-                    Rect {
-                        x: anchor - dx,
-                        y: self.area.y - 28.,
-                        w: 20.,
-                        h: 20.,
-                    },
-                ));
-            }
+        for (id, dx) in [(MORE, 44.), (PLUS, 20.)] {
+            buttons.push((
+                id,
+                Rect {
+                    x: self.area.x + self.area.w - dx,
+                    y: self.area.y - 28.,
+                    w: 20.,
+                    h: 20.,
+                },
+            ));
         }
         if update {
             buttons.push((
@@ -107,7 +153,7 @@ impl Layout {
                 Rect {
                     x: self.logo_x() + self.logo_width + 8.,
                     y: self.toolbar_y,
-                    w: 66.,
+                    w: 60.,
                     h: 20.,
                 },
             ));
@@ -233,9 +279,14 @@ mod tests {
             let l = Layout::new(w, h);
             assert!(l.capacity() <= 32 && l.area.x >= 9. && l.area.y + l.area.h <= h - 4.);
             assert_eq!(l.area.y + l.card, h - 19.);
+            assert_eq!(
+                l.area.y - l.logo_y - (l.logo_width * 44. / 256.).ceil(),
+                35.
+            );
+            assert!(l.logo_y >= 6.);
             assert!(l.area.y - 28. >= l.logo_y + (l.logo_width * 44. / 256.).ceil());
             assert!(l.tile(l.capacity() - 1).x + l.card <= w - 8.);
-            assert!(l.buttons(true)[4].1.x + 66. <= w);
+            assert!(l.buttons(true)[2].1.x + 60. <= w);
             for i in 0..l.capacity() {
                 let c = l.tile(i);
                 assert_eq!(c.w, c.h);
@@ -263,6 +314,25 @@ mod tests {
         assert_eq!(g.first, 1);
         g.restore(None, 2, l);
         assert_eq!(g.first, 0);
+    }
+    #[test]
+    fn dialogs() {
+        let l = Layout::new(320., 240.);
+        assert_eq!(l.buttons(false).len(), 2);
+        for (manage, server, id) in [
+            (true, true, SERVERS),
+            (true, false, WORLDS),
+            (false, false, NEW),
+            (false, true, ADD),
+        ] {
+            let d = Dialog { manage, server };
+            let b = d.buttons(320., 240.);
+            assert_eq!(b[3].0, id);
+            assert_eq!(b.len(), 4);
+            for (_, r) in b {
+                assert!(Dialog::panel(320., 240.).contains((r.x + r.w - 1., r.y + r.h - 1.)));
+            }
+        }
     }
     #[test]
     fn navigation() {
