@@ -79,6 +79,12 @@ impl Layout {
             h: self.card,
         }
     }
+    pub fn logo_bounds(self, pixels: [u32; 2], scale: f32) -> [f32; 4] {
+        let [cx, cy] = pixels.map(|px| px as f32 / (2. * scale));
+        let w = self.logo_width;
+        let h = w * 44. / 256.;
+        [cx - w / 2., cy - h / 2., w, h]
+    }
     pub fn logo_x(self) -> f32 {
         (self.width - self.logo_width) * 0.5
     }
@@ -287,6 +293,17 @@ mod tests {
                     assert!(c.contains((btn.x, btn.y)) && c.contains((btn.x + 19., btn.y + 19.)));
                 }
             }
+        }
+    }
+    #[test]
+    fn physical_logo_center() {
+        for (pixels, scale) in [([3024, 1964], 5_f32), ([1536, 960], 3.), ([1513, 983], 2.)] {
+            let [w, h] = pixels.map(|px| (px as f32 / scale).ceil());
+            let [x, y, lw, lh] = Layout::new(w, h).logo_bounds(pixels, scale);
+            assert_eq!(
+                [(x + lw / 2.) * scale, (y + lh / 2.) * scale],
+                pixels.map(|px| px as f32 / 2.)
+            );
         }
     }
     #[test]

@@ -700,36 +700,26 @@ impl MainMenu for Home {
             NEW => "+",
             ADD => {
                 let links = [
-                    "......####..",
-                    ".....######.",
-                    "....##....##",
-                    "....#.....##",
-                    ".....##..##.",
-                    "....#######.",
-                    ".#######....",
-                    ".##..##.....",
-                    "##.....#....",
-                    "##....##....",
-                    ".######.....",
-                    "..####......",
+                    "....###.", "...#...#", "..#....#", "..#.#.#.", ".#.#.#..", "#....#..",
+                    "#...#...", ".###....",
                 ];
-                for (dy, line) in links.iter().enumerate() {
-                    for (dx, _) in line.bytes().enumerate().filter(|(_, c)| *c == b'#') {
-                        let x = button.x + 4. + dx as f32;
-                        let y = button.y + 4. + dy as f32;
-                        batch.fill(atlas, x, y + 1., 1., 1., rgba(35, 35, 35, 220));
-                        batch.fill(
-                            atlas,
-                            x,
-                            y,
-                            1.,
-                            1.,
-                            if button.enabled {
-                                u32::MAX
-                            } else {
-                                rgba(160, 160, 160, 255)
-                            },
-                        );
+                let ink = if button.enabled {
+                    u32::MAX
+                } else {
+                    rgba(160, 160, 160, 255)
+                };
+                for (offset, color) in [(1., rgba(55, 55, 55, 255)), (0., ink)] {
+                    for (dy, line) in links.iter().enumerate() {
+                        for (dx, _) in line.bytes().enumerate().filter(|(_, c)| *c == b'#') {
+                            batch.fill(
+                                atlas,
+                                button.x + 6. + dx as f32 + offset,
+                                button.y + 6. + dy as f32 + offset,
+                                1.,
+                                1.,
+                                color,
+                            );
+                        }
                     }
                 }
                 return true;
@@ -784,14 +774,13 @@ impl MainMenu for Home {
 
     fn draw(&self, title: &Title, atlas: &HudAtlas, batch: &mut HudBatch, cursor: (f32, f32)) {
         let layout = Layout::new(batch.width.ceil(), batch.height.ceil());
+        // Only the decorative title stays in framebuffer space. Buttons and
+        // their hit targets continue to share the safe-area transform.
+        let start = batch.vertices.len();
         let w = layout.logo_width;
-        batch.texture_blit(
-            atlas,
-            "gui/title/minecraft",
-            [layout.logo_x(), layout.logo_y, w, w * 44.0 / 256.0],
-            [0.0; 2],
-            [w, w / 4.0],
-        );
+        let logo = layout.logo_bounds(batch.physical_size, batch.scale);
+        batch.texture_blit(atlas, "gui/title/minecraft", logo, [0.0; 2], [w, w / 4.0]);
+        batch.keep_window_space(start);
         let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
         state.refresh(title, layout);
         let area = layout.area;
