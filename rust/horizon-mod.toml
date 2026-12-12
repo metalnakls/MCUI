@@ -30,7 +30,7 @@ id = "joined"
 kind = "HEAD"
 target = "horizon_client::game::extras::reconnect::Game<'_>::extras_joined"
 helper = "src/joined.rs"
-bindings = [{ name = "game", ty = "&Game<'_>", value = "self" }]
+bindings = [{ name = "game", ty = "&mut Game<'_>", value = "&mut *self" }]
 
 [[native.mixin]]
 id = "startup_wheel"
@@ -45,3 +45,16 @@ kind = "HEAD"
 target = "horizon_client::game::window_handler::Game<'_>::handle_window_event_as"
 helper = "src/game_wheel.rs"
 bindings = [{ name = "event", ty = "&winit::event::WindowEvent", value = "&event" }, { name = "owner", ty = "&Game<'_>", value = "&*self" }]
+
+[[native.mixin]]
+id = "remember_lan"
+kind = "MODIFY_EXPRESSION_VALUE"
+target = "horizon_client::game::lan_screen::Game<'_>::apply_and_close_world_options"
+selector = "self.apply_world_options(&before, &wanted)"
+require = 1
+ordinal = 0
+helper = "src/remember_lan.rs"
+bindings = [
+    { name = "applied", ty = "()", value = "$value" },
+    { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
+]

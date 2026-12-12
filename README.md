@@ -53,3 +53,17 @@ profile, exercise both card types and confirm that keyboard shortcuts affect onl
 Home, and that cancelling a deletion preserves the item.
 
 When Show My World is present, the home adapter passes the selected card identity to its preview and starts the join effect after revalidation. Rendering and capture belong to the separate mod.
+
+### Remember LAN per world
+
+The Rust mod records a successful LAN opt-in when the owner applies World Options.
+Turning LAN off and applying clears it. Quitting and temporary friend sessions do
+not change the preference. The record belongs to the local MCUI profile and uses
+the save directory's creation time and file ID. A blank port stays automatic.
+Guest commands require a fresh grant. On the next local join, MCUI asks Horizon
+to publish once and reports failures without selecting another port.
+
+Check the parser tests in rust/src/lan.rs. In an isolated profile, verify that
+cancel leaves the preference untouched, Apply persists it across shutdown, a
+different save stays private, and turning LAN off clears it. Live LAN checks
+require explicit network authorization.
