@@ -1,4 +1,5 @@
 {
+  "mcui.remove": "Remove server",
   "mcui.empty": "No worlds or servers yet",
   "mcui.saved": "Saved server",
   "mcui.new": "New World",

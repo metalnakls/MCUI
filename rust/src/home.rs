@@ -78,8 +78,8 @@ struct Home(Mutex<State>);
 #[derive(Default)]
 struct Library {
     order: Vec<usize>,
-    lines: Vec<String>,
-    status: Option<mpsc::Receiver<(usize, String)>>,
+    reports: Vec<ServerReport>,
+    status: Option<mpsc::Receiver<(usize, ServerReport)>>,
     worlds: Vec<WorldEntry>,
     servers: Vec<ServerEntry>,
     icons: Vec<Option<Arc<Vec<u8>>>>,
@@ -116,17 +116,70 @@ pub fn joined(address: &str) {
     }
 }
 
-fn server_line(address: &str) -> String {
-    let Ok((json, _)) = horizon_client::net::ping(address, std::time::Duration::from_secs(5))
-    else {
-        return String::new();
-    };
-    let text = horizon_client::component::to_text(&json["description"], &mut |s| {
-        horizon_client::text::Text::literal(s)
-    })
-    .resolve_legacy()
-    .plain();
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
+#[derive(Clone, Default)]
+struct ServerReport {
+    message: String,
+    population: String,
+    sprite: String,
+}
+impl ServerReport {
+    fn fetch(address: &str) -> Self {
+        match horizon_client::net::ping(address, std::time::Duration::from_secs(5)) {
+            Ok((json, ms)) => Self::reply(&json, ms),
+            Err(_) => Self {
+                sprite: "gui/sprites/server_list/unreachable".into(),
+                ..Self::default()
+            },
+        }
+    }
+    fn reply(json: &serde_json::Value, ms: u128) -> Self {
+        let text = horizon_client::component::to_text(&json["description"], &mut |s| {
+            horizon_client::text::Text::literal(s)
+        })
+        .resolve_legacy()
+        .plain();
+        let count = &json["players"];
+        let population = match (count["online"].as_u64(), count["max"].as_u64()) {
+            (Some(n), Some(max)) => format!("{n}/{max}"),
+            (Some(n), None) => n.to_string(),
+            _ => String::new(),
+        };
+        let bars = match ms {
+            0..150 => 5,
+            150..300 => 4,
+            300..600 => 3,
+            600..1000 => 2,
+            _ => 1,
+        };
+        Self {
+            message: text.split_whitespace().collect::<Vec<_>>().join(" "),
+            population,
+            sprite: format!("gui/sprites/server_list/ping_{bars}"),
+        }
+    }
+    fn badge(&self, atlas: &HudAtlas, batch: &mut HudBatch, right: f32, y: f32, width: f32) {
+        if self.sprite.is_empty() {
+            return;
+        }
+        let count = fit(atlas, &self.population, width - 20.);
+        let span = if count.is_empty() {
+            0.
+        } else {
+            HudBatch::text_width(atlas, &count) + 4.
+        };
+        batch.fill(
+            atlas,
+            right - span - 16.,
+            y,
+            span + 16.,
+            12.,
+            rgba(0, 0, 0, 156),
+        );
+        if !count.is_empty() {
+            batch.text(atlas, &count, right - span - 13., y + 2., u32::MAX, false);
+        }
+        batch.sprite_scaled(atlas, &self.sprite, right - 13., y + 2., 10., 8., u32::MAX);
+    }
 }
 impl Library {
     fn read(saves: PathBuf, file: PathBuf, online: bool) -> Self {
@@ -163,7 +216,7 @@ impl Library {
                     .unwrap_or(&0)
             })
         });
-        let lines = vec![String::new(); servers.len()];
+        let reports = vec![ServerReport::default(); servers.len()];
         let status = if online && !servers.is_empty() {
             let (tx, rx) = mpsc::channel();
             let pending = Arc::new(Mutex::new(
@@ -186,7 +239,7 @@ impl Library {
                             else {
                                 break;
                             };
-                            if tx.send((i, server_line(&ip))).is_err() {
+                            if tx.send((i, ServerReport::fetch(&ip))).is_err() {
                                 break;
                             }
                         }
@@ -198,7 +251,7 @@ impl Library {
         };
         Self {
             order,
-            lines,
+            reports,
             status,
             worlds,
             servers,
@@ -239,8 +292,8 @@ impl State {
             }
         }
         if let Some(rx) = &self.library.status {
-            for (i, line) in rx.try_iter() {
-                self.library.lines[i] = line;
+            for (i, report) in rx.try_iter() {
+                self.library.reports[i] = report;
             }
         }
         let Some(receiver) = self.loading.as_ref() else {
@@ -522,12 +575,15 @@ fn draw_row_actions(
     cursor: (f32, f32),
     can_edit: bool,
     can_delete: bool,
+    server: bool,
 ) -> Option<(String, Rect)> {
     let mut tip = None;
     for (action, r) in actions(rect) {
         let edit = action == RowAction::Edit;
         let label = if edit {
             tr("selectWorld.edit", "Edit")
+        } else if server {
+            tr("mcui.remove", "Remove server")
         } else {
             tr("selectWorld.delete", "Delete")
         };
@@ -570,6 +626,18 @@ fn draw_row_actions(
             ".##.##.##.",
             ".########.",
         ];
+        let cross = [
+            "##......##",
+            "###....###",
+            ".###..###.",
+            "..######..",
+            "...####...",
+            "...####...",
+            "..######..",
+            ".###..###.",
+            "###....###",
+            "##......##",
+        ];
         let ink = if !enabled {
             rgba(145, 145, 145, 255)
         } else if edit {
@@ -578,7 +646,16 @@ fn draw_row_actions(
             rgba(255, 132, 126, 255)
         };
         for shadow in [true, false] {
-            for (j, line) in (if edit { pen } else { bin }).iter().enumerate() {
+            for (j, line) in (if edit {
+                pen
+            } else if server {
+                cross
+            } else {
+                bin
+            })
+            .iter()
+            .enumerate()
+            {
                 for (i, _) in line.bytes().enumerate().filter(|(_, c)| *c == b'#') {
                     batch.fill(
                         atlas,
@@ -778,10 +855,10 @@ impl MainMenu for Home {
                 let mp = title.allows_multiplayer;
                 (
                     &state.library.servers[j].name,
-                    if state.library.lines[j].is_empty() {
+                    if state.library.reports[j].message.is_empty() {
                         tr("mcui.saved", "Saved server")
                     } else {
-                        state.library.lines[j].clone()
+                        state.library.reports[j].message.clone()
                     },
                     String::new(),
                     mp,
@@ -805,6 +882,15 @@ impl MainMenu for Home {
                 let origin = px + ((pw - ph) / 2.).floor();
                 multiplayer::draw_server_icon(atlas, batch, pixels, slot, origin, py);
                 batch.scale_since(start, origin, py, ph / 32., ph / 32.);
+                if !hovered {
+                    state.library.reports[i - state.library.worlds.len()].badge(
+                        atlas,
+                        batch,
+                        px + pw,
+                        py,
+                        pw,
+                    );
+                }
             }
             if !hovered && !date.is_empty() {
                 let dw = HudBatch::text_width(atlas, &date);
@@ -841,7 +927,8 @@ impl MainMenu for Home {
                 false,
             );
             if hovered {
-                row_tip = draw_row_actions(atlas, batch, rect, cursor, edit, delete);
+                row_tip =
+                    draw_row_actions(atlas, batch, rect, cursor, edit, delete, world.is_none());
                 if row_tip.is_none() && (label != *name || detail != description) {
                     row_tip = Some((format!("{name} · {description}"), rect));
                 }
