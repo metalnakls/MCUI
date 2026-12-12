@@ -897,7 +897,6 @@ impl MainMenu for Home {
             };
             widgets::record_as(name, [x, y, w, h], enabled, Kind::Row);
             widgets::widget_cursor(hovered, enabled);
-            batch.fill(atlas, px, py, pw, ph, rgba(46, 52, 57, 255));
             let start = batch.vertices.len();
             if let Some(entry) = world {
                 let origin = py - ((pw - ph) / 2.).floor();
