@@ -31,3 +31,10 @@ kind = "HEAD"
 target = "horizon_client::game::startup_menu::Loading::menu_event"
 helper = "src/wheel.rs"
 bindings = [{ name = "event", ty = "&winit::event::WindowEvent", value = "&event" }, { name = "menu", ty = "&Loading", value = "&*self" }]
+
+[[native.mixin]]
+id = "joined"
+kind = "HEAD"
+target = "horizon_client::game::extras::reconnect::Game<'_>::extras_joined"
+helper = "src/joined.rs"
+bindings = [{ name = "game", ty = "&Game<'_>", value = "self" }]

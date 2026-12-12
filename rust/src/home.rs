@@ -97,15 +97,59 @@ struct Home(Mutex<State>);
 
 #[derive(Default)]
 struct Library {
+    order: Vec<usize>,
+    lines: Vec<String>,
+    status: Option<mpsc::Receiver<(usize, String)>>,
     worlds: Vec<WorldEntry>,
     servers: Vec<ServerEntry>,
     icons: Vec<Option<Arc<Vec<u8>>>>,
 }
 
+// Keep successful joins local to this player. The append-only records use
+// a stable address fingerprint and never rewrite servers.dat.
+fn server_key(address: &str) -> u64 {
+    address.trim().bytes().fold(0xcbf29ce484222325u64, |h, b| {
+        (h ^ u64::from(b.to_ascii_lowercase())).wrapping_mul(0x100000001b3)
+    })
+}
+pub fn joined(address: &str) {
+    use std::io::Write;
+    if address.is_empty() {
+        return;
+    }
+    let Ok(cwd) = std::env::current_dir() else {
+        return;
+    };
+    let path = multiplayer::servers_file(&cwd.join("saves")).with_file_name("mcui-joins.txt");
+    if path.is_symlink() {
+        return;
+    }
+    let Ok(now) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) else {
+        return;
+    };
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
+        let _ = writeln!(file, "{} {}", server_key(address), now.as_millis());
+    }
+}
+
+fn server_line(address: &str) -> String {
+    let Ok((json, _)) = horizon_client::net::ping(address, std::time::Duration::from_secs(5))
+    else {
+        return String::new();
+    };
+    let text = horizon_client::component::to_text(&json["description"], &mut |s| {
+        horizon_client::text::Text::literal(s)
+    })
+    .resolve_legacy()
+    .plain();
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
 impl Library {
-    fn read(saves: PathBuf, file: PathBuf) -> Self {
-        // Only read saved rows. Opening the normal multiplayer manager starts
-        // LAN discovery and server pings, subject to the normal warning.
+    fn read(saves: PathBuf, file: PathBuf, online: bool) -> Self {
         let servers = servers::load(&file);
         let icons = servers
             .iter()
@@ -116,8 +160,67 @@ impl Library {
                     .and_then(|png| multiplayer::icon_pixels(&png))
             })
             .collect();
+        let worlds = title::list_worlds(&saves);
+        let history =
+            std::fs::read_to_string(file.with_file_name("mcui-joins.txt")).unwrap_or_default();
+        let times: std::collections::HashMap<u64, u128> = history
+            .lines()
+            .filter_map(|l| {
+                let (key, time) = l.split_once(' ')?;
+                Some((key.parse().ok()?, time.parse().ok()?))
+            })
+            .collect();
+        let mut order: Vec<_> = (0..worlds.len() + servers.len()).collect();
+        order.sort_by_cached_key(|&i| {
+            std::cmp::Reverse(if let Some(w) = worlds.get(i) {
+                w.modified
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_millis()
+            } else {
+                *times
+                    .get(&server_key(&servers[i - worlds.len()].ip))
+                    .unwrap_or(&0)
+            })
+        });
+        let lines = vec![String::new(); servers.len()];
+        let status = if online && !servers.is_empty() {
+            let (tx, rx) = mpsc::channel();
+            let pending = Arc::new(Mutex::new(
+                servers
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, s)| servers::is_valid_address(&s.ip))
+                    .map(|(i, s)| (i, s.ip.clone()))
+                    .collect::<std::collections::VecDeque<_>>(),
+            ));
+            for _ in 0..servers.len().min(4) {
+                let jobs = pending.clone();
+                let tx = tx.clone();
+                let _ = std::thread::Builder::new()
+                    .name("MCUI status".into())
+                    .spawn(move || {
+                        loop {
+                            let Some((i, ip)) =
+                                jobs.lock().unwrap_or_else(|e| e.into_inner()).pop_front()
+                            else {
+                                break;
+                            };
+                            if tx.send((i, server_line(&ip))).is_err() {
+                                break;
+                            }
+                        }
+                    });
+            }
+            Some(rx)
+        } else {
+            None
+        };
         Self {
-            worlds: title::list_worlds(&saves),
+            order,
+            lines,
+            status,
+            worlds,
             servers,
             icons,
         }
@@ -141,18 +244,24 @@ impl State {
         if !self.started {
             let saves = title.saves.clone();
             let file = multiplayer::servers_file(&saves);
+            let online = title.allows_multiplayer && title.skip_multiplayer_warning;
             let (send, receive) = mpsc::channel();
             self.started = true;
             self.loading = Some(receive);
             if std::thread::Builder::new()
                 .name("MCUI worlds".into())
                 .spawn(move || {
-                    let _ = send.send(Library::read(saves, file));
+                    let _ = send.send(Library::read(saves, file, online));
                 })
                 .is_err()
             {
                 self.loading = None;
                 self.started = false;
+            }
+        }
+        if let Some(rx) = &self.library.status {
+            for (i, line) in rx.try_iter() {
+                self.library.lines[i] = line;
             }
         }
         let Some(receiver) = self.loading.as_ref() else {
@@ -166,18 +275,23 @@ impl State {
                 return;
             }
         };
-        let current = self.grid.selected.and_then(|i| {
-            if let Some(w) = self.library.worlds.get(i) {
-                library.worlds.iter().position(|new| new.folder == w.folder)
-            } else {
-                let s = self.library.servers.get(i - self.library.worlds.len())?;
-                library
-                    .servers
-                    .iter()
-                    .position(|new| new.ip == s.ip)
-                    .map(|j| library.worlds.len() + j)
-            }
-        });
+        let current = self
+            .grid
+            .selected
+            .and_then(|slot| {
+                let i = *self.library.order.get(slot)?;
+                if let Some(w) = self.library.worlds.get(i) {
+                    library.worlds.iter().position(|new| new.folder == w.folder)
+                } else {
+                    let s = self.library.servers.get(i - self.library.worlds.len())?;
+                    library
+                        .servers
+                        .iter()
+                        .position(|new| new.ip == s.ip)
+                        .map(|j| library.worlds.len() + j)
+                }
+            })
+            .and_then(|index| library.order.iter().position(|&i| i == index));
         self.loading = None;
         self.library = library;
         self.grid.restore(current, self.count(), layout);
@@ -187,7 +301,7 @@ impl State {
         if self.loading.is_some() {
             return None;
         }
-        let i = self.grid.selected?;
+        let i = *self.library.order.get(self.grid.selected?)?;
         if let Some(w) = self.library.worlds.get(i) {
             return w.can_play().then(|| Choice::World(w.clone()));
         }
@@ -214,6 +328,7 @@ impl State {
             if let Some((action, _)) = actions(rect).into_iter().find(|(_, r)| r.contains(cursor)) {
                 self.grid.cancel_press();
                 self.grid.selected = Some(index);
+                let index = self.library.order[index];
                 if let Some(w) = self.library.worlds.get(index) {
                     return Some(Choice::ManageWorld(w.clone(), action));
                 }
@@ -639,6 +754,7 @@ impl MainMenu for Home {
             let py = y + 4.;
             let pw = w - 8.;
             let ph = h - 32.;
+            let i = state.library.order[i];
             let world = state.library.worlds.get(i);
             let (name, description, date, enabled, edit, delete) = if let Some(entry) = world {
                 let time: chrono::DateTime<chrono::Local> = entry.modified.into();
@@ -655,7 +771,11 @@ impl MainMenu for Home {
                 let mp = title.allows_multiplayer;
                 (
                     &state.library.servers[j].name,
-                    tr("mcui.saved", "Saved server"),
+                    if state.library.lines[j].is_empty() {
+                        tr("mcui.saved", "Saved server")
+                    } else {
+                        state.library.lines[j].clone()
+                    },
                     String::new(),
                     mp,
                     mp,
@@ -773,6 +893,7 @@ impl MainMenu for Home {
     ) -> Action {
         {
             let mut s = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            title.focused_button = None;
             if let Some(mut d) = s.dialog {
                 match button {
                     Some(WORLD_TAB | SERVER_TAB) => {
@@ -860,7 +981,7 @@ impl MainMenu for Home {
     fn confirm(&self, title: &mut Title) -> Action {
         let s = self.0.lock().unwrap_or_else(|e| e.into_inner());
         let dialog = s.dialog;
-        let choice = s.choice();
+        let choice = s.library.worlds.first().cloned().map(Choice::World);
         drop(s);
         if let Some(d) = dialog {
             return self.press(title, (0., 0.), (0., 0.), Some(d.action()));
