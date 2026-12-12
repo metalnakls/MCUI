@@ -109,13 +109,14 @@ struct State {
     library: Library,
     started: bool,
     loading: Option<mpsc::Receiver<Library>>,
-    focus: Pane,
-    worlds: List,
-    servers: List,
+    grid: Grid,
 }
-
 impl State {
-    fn refresh(&mut self, title: &Title, rows: usize) {
+    fn count(&self) -> usize {
+        self.library.worlds.len() + self.library.servers.len()
+    }
+    fn refresh(&mut self, title: &Title, layout: Layout) {
+        self.grid.align(layout, self.count());
         if !self.started {
             let saves = title.saves.clone();
             let file = multiplayer::servers_file(&saves);
@@ -144,110 +145,71 @@ impl State {
                 return;
             }
         };
-        let world = self
-            .worlds
-            .selected
-            .and_then(|i| self.library.worlds.get(i))
-            .and_then(|previous| {
+        let current = self.grid.selected.and_then(|i| {
+            if let Some(w) = self.library.worlds.get(i) {
+                library.worlds.iter().position(|new| new.folder == w.folder)
+            } else {
+                let s = self.library.servers.get(i - self.library.worlds.len())?;
                 library
-                    .worlds
+                    .servers
                     .iter()
-                    .position(|w| w.folder == previous.folder)
-            });
-        let server = self
-            .servers
-            .selected
-            .and_then(|i| self.library.servers.get(i))
-            .and_then(|previous| library.servers.iter().position(|s| s.ip == previous.ip));
-        self.worlds.restore(world, library.worlds.len(), rows);
-        self.servers.restore(server, library.servers.len(), rows);
+                    .position(|new| new.ip == s.ip)
+                    .map(|j| library.worlds.len() + j)
+            }
+        });
         self.loading = None;
         self.library = library;
-        if self.library.worlds.is_empty() {
-            self.focus = Pane::Servers;
-        }
-    }
-
-    fn count(&self, pane: Pane) -> usize {
-        match pane {
-            Pane::Worlds => self.library.worlds.len(),
-            Pane::Servers => self.library.servers.len(),
-        }
-    }
-
-    fn list(&mut self, pane: Pane) -> &mut List {
-        match pane {
-            Pane::Worlds => &mut self.worlds,
-            Pane::Servers => &mut self.servers,
-        }
+        self.grid.restore(current, self.count(), layout);
     }
 
     fn choice(&self) -> Option<Choice> {
         if self.loading.is_some() {
             return None;
         }
-        match self.focus {
-            Pane::Worlds => self
-                .library
-                .worlds
-                .get(self.worlds.selected?)
-                .filter(|w| w.can_play())
-                .cloned()
-                .map(Choice::World),
-            Pane::Servers => self
-                .library
-                .servers
-                .get(self.servers.selected?)
-                .map(|s| Choice::Server(s.ip.clone())),
+        let i = self.grid.selected?;
+        if let Some(w) = self.library.worlds.get(i) {
+            return w.can_play().then(|| Choice::World(w.clone()));
         }
+        self.library
+            .servers
+            .get(i - self.library.worlds.len())
+            .map(|s| Choice::Server(s.ip.clone()))
     }
 
     fn select(&mut self, cursor: (f32, f32), layout: Layout) -> Option<Choice> {
-        for pane in [Pane::Worlds, Pane::Servers] {
-            let total = self.count(pane);
-            for row in 0..layout.rows {
-                let index = row + self.list(pane).first;
-                let rect = layout.row(pane, row, total);
-                if index >= total || !rect.contains(cursor) {
-                    continue;
-                }
-                self.focus = pane;
-                let other = if pane == Pane::Worlds {
-                    Pane::Servers
-                } else {
-                    Pane::Worlds
-                };
-                self.list(other).cancel_press();
-                if let Some((action, _)) =
-                    actions(rect).into_iter().find(|(_, r)| r.contains(cursor))
-                {
-                    self.list(pane).cancel_press();
-                    self.list(pane).selected = Some(index);
-                    if self.loading.is_some() {
-                        return None;
-                    }
-                    return if pane == Pane::Worlds {
-                        self.library
-                            .worlds
-                            .get(index)
-                            .cloned()
-                            .map(|w| Choice::ManageWorld(w, action))
-                    } else {
-                        self.library
-                            .servers
-                            .get(index)
-                            .cloned()
-                            .map(|s| Choice::ManageServer(index, s, action))
-                    };
-                }
-                let open = self
-                    .list(pane)
-                    .press(index, cursor.0 < rect.x + 35.0, Instant::now());
-                return if open { self.choice() } else { None };
-            }
+        if self.loading.is_some() {
+            return None;
         }
-        self.worlds.cancel_press();
-        self.servers.cancel_press();
+        self.grid.align(layout, self.count());
+        for slot in 0..layout.capacity() {
+            let index = self.grid.first_row * layout.cols + slot;
+            if index >= self.count() {
+                break;
+            }
+            let rect = layout.tile(slot);
+            if !rect.contains(cursor) {
+                continue;
+            }
+            if let Some((action, _)) = actions(rect).into_iter().find(|(_, r)| r.contains(cursor)) {
+                self.grid.cancel_press();
+                self.grid.selected = Some(index);
+                if let Some(w) = self.library.worlds.get(index) {
+                    return Some(Choice::ManageWorld(w.clone(), action));
+                }
+                let i = index - self.library.worlds.len();
+                return Some(Choice::ManageServer(
+                    i,
+                    self.library.servers[i].clone(),
+                    action,
+                ));
+            }
+            return if self.grid.press(index, Instant::now()) {
+                self.choice()
+            } else {
+                None
+            };
+        }
+        self.grid.cancel_press();
         None
     }
 }
@@ -372,28 +334,37 @@ fn fit(atlas: &HudAtlas, s: &str, width: f32) -> String {
     result
 }
 
-fn row_frame(atlas: &HudAtlas, batch: &mut HudBatch, rect: Rect, active: bool) {
-    let Rect { x, y, w, h } = rect;
+fn card_frame(atlas: &HudAtlas, batch: &mut HudBatch, r: Rect, selected: bool, hovered: bool) {
+    let Rect { x, y, w, h } = r;
+    batch.fill(atlas, x + 1., y + 3., w, h, rgba(0, 0, 0, 92));
+    if selected || hovered {
+        batch.fill(
+            atlas,
+            x - 2.,
+            y - 2.,
+            w + 4.,
+            h + 4.,
+            if hovered {
+                u32::MAX
+            } else {
+                rgba(207, 215, 206, 220)
+            },
+        );
+    }
+    batch.fill(atlas, x - 1., y - 1., w + 2., h + 2., rgba(26, 26, 24, 235));
     batch.fill(
         atlas,
         x,
         y,
         w,
         h,
-        if active {
-            u32::MAX
+        if hovered {
+            rgba(255, 254, 247, 255)
         } else {
-            rgba(152, 152, 152, 255)
+            rgba(243, 240, 230, 255)
         },
     );
-    batch.fill(
-        atlas,
-        x + 1.0,
-        y + 1.0,
-        w - 2.0,
-        h - 2.0,
-        rgba(6, 6, 6, 255),
-    );
+    batch.fill(atlas, x, y + h - 1., w, 1., rgba(171, 165, 150, 255));
 }
 
 fn control(id: u8, rect: Rect, label: String, key: &'static str, enabled: bool) -> Button {
@@ -583,155 +554,161 @@ impl MainMenu for Home {
             [w, w / 4.0],
         );
         let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        state.refresh(title, layout.rows);
-        let mut row_tip = None;
-        for pane in [Pane::Worlds, Pane::Servers] {
-            let worlds = pane == Pane::Worlds;
-            let name = if worlds {
-                tr("mcui.worlds", "Worlds")
-            } else {
-                tr("mcui.servers", "Servers")
-            };
-            let area = layout.list(pane);
-            let Rect { x, y, w, h } = area;
+        state.refresh(title, layout);
+        let area = layout.area;
+        for (label, left) in [
+            (tr("mcui.worlds", "Worlds"), area.x),
+            (tr("mcui.servers", "Servers"), area.x + area.w - 96.),
+        ] {
             batch.text(
                 atlas,
-                &fit(atlas, &name, w - 50.0),
-                x + 3.0,
-                y - 19.0,
+                &fit(atlas, &label, 49.),
+                left,
+                area.y - 22.,
                 u32::MAX,
                 true,
             );
-            batch.fill(atlas, x, y, w, h, rgba(0, 0, 0, 148));
-            batch.fill(atlas, x, y, w, 1.0, rgba(0, 0, 0, 135));
-            batch.fill(atlas, x, y + h - 1.0, w, 1.0, rgba(0, 0, 0, 135));
-            let total = state.count(pane);
-            if total == 0 {
-                let empty = if state.loading.is_some() {
-                    tr("mcui.checking", "Loading...")
-                } else if worlds {
-                    tr("mcui.empty.worlds", "No worlds yet")
-                } else {
-                    tr("mcui.empty.servers", "No saved servers")
-                };
-                let empty = fit(atlas, &empty, w - 12.0);
-                batch.text(
-                    atlas,
-                    &empty,
-                    x + ((w - HudBatch::text_width(atlas, &empty)) / 2.0).floor(),
-                    y + h / 2.0 - 4.0,
-                    rgba(188, 188, 188, 255),
-                    true,
-                );
-                continue;
+        }
+        let mut row_tip = None;
+        let total = state.count();
+        if total == 0 {
+            let text = if state.loading.is_some() {
+                tr("mcui.checking", "Loading...")
+            } else {
+                tr("mcui.empty", "No worlds or servers yet")
+            };
+            batch.text(
+                atlas,
+                &text,
+                area.x + ((area.w - HudBatch::text_width(atlas, &text)) * 0.5).floor(),
+                area.y + 18.,
+                u32::MAX,
+                true,
+            );
+        }
+        let max_row = layout.last_row(total);
+        if max_row > 0 {
+            let bar = (area.h * layout.rows as f32 / (layout.rows + max_row) as f32)
+                .round()
+                .max(8.);
+            let y =
+                area.y + ((area.h - bar) * state.grid.first_row as f32 / max_row as f32).round();
+            batch.fill(
+                atlas,
+                area.x + area.w + 6.,
+                area.y,
+                4.,
+                area.h,
+                rgba(0, 0, 0, 132),
+            );
+            batch.fill(
+                atlas,
+                area.x + area.w + 6.,
+                y,
+                4.,
+                bar,
+                rgba(221, 216, 205, 240),
+            );
+        }
+        for slot in 0..layout.capacity() {
+            let i = state.grid.first_row * layout.cols + slot;
+            if i >= total {
+                break;
             }
-            let list = state.list(pane);
-            list.first = list.first.min(total.saturating_sub(layout.rows));
-            let (first, selected) = (list.first, list.selected);
-            if total > layout.rows {
-                let track = h - 6.0;
-                let size = (track * layout.rows as f32 / total as f32).round().max(8.0);
-                let top = (first as f32 * (track - size) / (total - layout.rows) as f32).round();
-                batch.fill(atlas, x + w - 7.0, y + 3.0, 5.0, track, rgba(0, 0, 0, 210));
-                batch.fill(
-                    atlas,
-                    x + w - 7.0,
-                    y + 3.0 + top,
-                    5.0,
-                    size,
-                    rgba(130, 130, 130, 255),
-                );
-                batch.fill(
-                    atlas,
-                    x + w - 7.0,
-                    y + 3.0 + top,
-                    4.0,
-                    size - 1.0,
-                    rgba(196, 196, 196, 255),
-                );
+            let rect = layout.tile(slot);
+            let Rect { x, y, w, h } = rect;
+            let hovered = rect.contains(cursor);
+            card_frame(atlas, batch, rect, state.grid.selected == Some(i), hovered);
+            let px = x + 4.;
+            let py = y + 4.;
+            let pw = w - 8.;
+            let ph = h - 32.;
+            let world = state.library.worlds.get(i);
+            let (name, description, date, enabled, edit, delete) = if let Some(entry) = world {
+                let time: chrono::DateTime<chrono::Local> = entry.modified.into();
+                (
+                    &entry.name,
+                    summary(entry),
+                    time.format("%b %-d").to_string(),
+                    entry.can_play(),
+                    entry.can_edit(),
+                    !entry.locked,
+                )
+            } else {
+                let j = i - state.library.worlds.len();
+                let mp = title.allows_multiplayer;
+                (
+                    &state.library.servers[j].name,
+                    tr("mcui.saved", "Saved server"),
+                    String::new(),
+                    mp,
+                    mp,
+                    mp,
+                )
+            };
+            widgets::record_as(name, [x, y, w, h], enabled, Kind::Row);
+            widgets::widget_cursor(hovered, enabled);
+            batch.fill(atlas, px, py, pw, ph, rgba(46, 52, 57, 255));
+            let start = batch.vertices.len();
+            if let Some(entry) = world {
+                let origin = py - ((pw - ph) / 2.).floor();
+                title.icon(atlas, batch, entry, slot, px, origin);
+                batch.scale_since(start, px, origin, pw / 32., pw / 32.);
+                batch.clip_since(start, px, py, px + pw, py + ph);
+            } else {
+                let pixels = state.library.icons[i - state.library.worlds.len()]
+                    .as_deref()
+                    .map(Vec::as_slice);
+                let origin = px + ((pw - ph) / 2.).floor();
+                multiplayer::draw_server_icon(atlas, batch, pixels, slot, origin, py);
+                batch.scale_since(start, origin, py, ph / 32., ph / 32.);
             }
-            for row in 0..layout.rows.min(total - first) {
-                let i = first + row;
-                let rect = layout.row(pane, row, total);
-                let Rect { x, y, w, h } = rect;
-                let hovered = rect.contains(cursor);
-                if selected == Some(i) {
-                    row_frame(atlas, batch, rect, state.focus == pane);
-                } else if hovered {
-                    batch.fill(atlas, x, y, w, h, rgba(255, 255, 255, 28));
-                }
-                let (name, description, date, enabled) = if worlds {
-                    let world = &state.library.worlds[i];
-                    title.icon(atlas, batch, world, row, x + 3.0, y + 3.0);
-                    let date: chrono::DateTime<chrono::Local> = world.modified.into();
-                    (
-                        &world.name,
-                        summary(world),
-                        date.format("%b %-d").to_string(),
-                        world.can_play(),
-                    )
-                } else {
-                    let server = &state.library.servers[i];
-                    let pixels = state.library.icons[i].as_deref().map(Vec::as_slice);
-                    multiplayer::draw_server_icon(
-                        atlas,
-                        batch,
-                        pixels,
-                        layout.rows + row,
-                        x + 3.0,
-                        y + 3.0,
-                    );
-                    (
-                        &server.name,
-                        tr("mcui.saved", "Saved server"),
-                        String::new(),
-                        title.allows_multiplayer,
-                    )
-                };
-                widgets::record_as(name, [x, y, w, h], enabled, Kind::Row);
-                widgets::widget_cursor(hovered, enabled);
-                let line = w - 46.0 - if hovered { 46.0 } else { 0.0 };
-                if hovered {
-                    let (edit, delete) = if worlds {
-                        let world = &state.library.worlds[i];
-                        (world.can_edit(), !world.locked)
-                    } else {
-                        (title.allows_multiplayer, title.allows_multiplayer)
-                    };
-                    row_tip = draw_row_actions(atlas, batch, rect, cursor, edit, delete);
-                }
-                let detail = rgba(188, 188, 188, 255);
-                let name_color = if enabled { u32::MAX } else { detail };
-                batch.text(
-                    atlas,
-                    &fit(atlas, name, line),
-                    x + 40.0,
-                    y + 8.0,
-                    name_color,
-                    true,
-                );
+            if !date.is_empty() {
                 let dw = HudBatch::text_width(atlas, &date);
-                if !hovered
-                    && !date.is_empty()
-                    && HudBatch::text_width(atlas, &description) + dw + 6.0 <= line
-                {
-                    batch.text(
-                        atlas,
-                        &date,
-                        x + w - 7.0 - dw,
-                        y + 21.0,
-                        rgba(170, 170, 170, 255),
-                        true,
-                    );
-                }
+                batch.fill(
+                    atlas,
+                    px + pw - dw - 6.,
+                    py + ph - 12.,
+                    dw + 6.,
+                    12.,
+                    rgba(0, 0, 0, 156),
+                );
                 batch.text(
                     atlas,
-                    &fit(atlas, &description, line),
-                    x + 40.0,
-                    y + 21.0,
-                    detail,
-                    true,
+                    &date,
+                    px + pw - dw - 3.,
+                    py + ph - 10.,
+                    u32::MAX,
+                    false,
                 );
+            }
+            let label = fit(atlas, name, pw);
+            let detail = fit(atlas, &description, pw);
+            batch.text(
+                atlas,
+                &label,
+                px,
+                y + h - 23.,
+                if enabled {
+                    rgba(27, 26, 23, 255)
+                } else {
+                    rgba(129, 76, 66, 255)
+                },
+                false,
+            );
+            batch.text(
+                atlas,
+                &detail,
+                px,
+                y + h - 12.,
+                rgba(87, 84, 78, 255),
+                false,
+            );
+            if hovered {
+                row_tip = draw_row_actions(atlas, batch, rect, cursor, edit, delete);
+                if row_tip.is_none() && (label != *name || detail != description) {
+                    row_tip = Some((format!("{name} · {description}"), rect));
+                }
             }
         }
         if let Some((tip, r)) = row_tip {
@@ -783,31 +760,24 @@ impl MainMenu for Home {
     fn scroll(&self, delta: f32, cursor: (f32, f32), size: (f32, f32)) {
         let layout = Layout::new(size.0, size.1);
         let mut s = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        for pane in [Pane::Worlds, Pane::Servers] {
-            if layout.list(pane).contains(cursor) {
-                let total = s.count(pane);
-                s.list(pane).scroll(delta, total, layout.rows);
-                break;
-            }
+        if layout.area.contains(cursor) {
+            let total = s.count();
+            s.grid.scroll(delta, total, layout);
         }
     }
 
     fn arrow(&self, key: KeyCode, size: (f32, f32)) -> bool {
-        let mut s = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        match key {
-            KeyCode::ArrowLeft => s.focus = Pane::Worlds,
-            KeyCode::ArrowRight => s.focus = Pane::Servers,
-            KeyCode::ArrowUp | KeyCode::ArrowDown => {
-                let pane = s.focus;
-                let total = s.count(pane);
-                s.list(pane).arrow(
-                    if key == KeyCode::ArrowUp { -1 } else { 1 },
-                    total,
-                    Layout::new(size.0, size.1).rows,
-                );
-            }
+        let layout = Layout::new(size.0, size.1);
+        let delta = match key {
+            KeyCode::ArrowLeft => -1,
+            KeyCode::ArrowRight => 1,
+            KeyCode::ArrowUp => -(layout.cols as isize),
+            KeyCode::ArrowDown => layout.cols as isize,
             _ => return false,
-        }
+        };
+        let mut s = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let total = s.count();
+        s.grid.arrow(delta, total, layout);
         true
     }
 

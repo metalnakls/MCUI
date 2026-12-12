@@ -23,11 +23,11 @@ Manual check: title layout at different GUI scales, keyboard tab/enter navigatio
 The Rust edition lives under `rust/` and shares this mod's repository with the
 Fabric edition. Horizon supplies native widgets and the existing world and
 multiplayer flows. MCUI owns the home layout, focus, selection and scrolling.
-Each list keeps its own position in GUI coordinates. Escape or Command-comma opens Options from Home. Options includes Mods.
+Worlds and servers share one adaptive grid of square photo cards. Pointer and keyboard navigation share scaled GUI coordinates. Escape or Command-comma opens Options from Home. Options includes Mods.
 The green update control sits beside the centered logo during a download
-and when ready. Each list has a + for creation and an overflow button for
+and when ready. Each category has a + for creation and an overflow button for
 the normal management screen. Double-click or Enter opens the selection.
-The row pencil and trash icons use the game's editor and confirmation screens. The launcher owns the network, signature checks and install.
+The hover pencil and trash icons use the game's editor and confirmation screens. The launcher owns the network, signature checks and install.
 
 Run the layout tests with the workspace toolchain from an excluded build
 directory and invoke the resulting test binary.
@@ -50,5 +50,5 @@ world and server actions go through the client. A normal title screen remains
 available when the package is absent.
 
 Use `~/mcr/dev mods mcui` after building the matching SDK. In an isolated
-profile, exercise both lists and confirm that keyboard shortcuts affect only
+profile, exercise both card types and confirm that keyboard shortcuts affect only
 Home, and that cancelling a deletion preserves the item.
