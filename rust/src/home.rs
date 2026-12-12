@@ -817,14 +817,6 @@ impl MainMenu for Home {
                 true,
             );
         }
-        let max_first = layout.max_first(total);
-        if max_first > 0 {
-            let bar = (area.w * layout.cols as f32 / total as f32).round().max(8.);
-            let x = area.x + ((area.w - bar) * state.grid.first as f32 / max_first as f32).round();
-            let y = area.y + area.h + 8.;
-            batch.fill(atlas, area.x, y, area.w, 3., rgba(0, 0, 0, 132));
-            batch.fill(atlas, x, y, bar, 3., rgba(221, 216, 205, 240));
-        }
         for slot in 0..layout.capacity() {
             let i = state.grid.first + slot;
             if i >= total {

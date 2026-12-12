@@ -35,10 +35,11 @@ impl Layout {
         let width = w.floor();
         let gap = if width < 430. { 7. } else { 10. };
         let logo_width = (width - 164.).clamp(80., 200.);
-        let logo_height = (logo_width * 44. / 256.).ceil();
-        let top = 6. + logo_height + 35.;
+        let logo_height = logo_width * 44. / 256.;
+        let logo_y = (h - logo_height) * 0.5;
+        let top = logo_y + logo_height + 8.;
         let usable = (width - 32.).min(940.);
-        let bottom = h.floor() - 19.; // Scroll indicator and bottom inset
+        let bottom = h.floor() - 12.;
         let height = bottom - top;
         let cols = (((usable + gap) / 115.).round() as usize).clamp(3, 8);
         let card = (((usable + gap) / cols as f32 - gap).min(height))
@@ -51,14 +52,7 @@ impl Layout {
             w: grid_width,
             h: card,
         };
-        // Center on the viewport independently of the optional update button.
-        // Leave clearance for the controls on compact windows.
-        let compact = (width + logo_width) * 0.5 + 68. > area.x + area.w - 48.;
-        let clearance = if compact { 35. } else { 8. };
-        let logo_y = ((h - logo_height) * 0.5)
-            .floor()
-            .min(area.y - clearance - logo_height);
-        let toolbar_y = logo_y + (logo_height * 0.5).floor() - 10.;
+        let toolbar_y = h * 0.5 - 10.;
         Self {
             cols,
             area,
@@ -86,16 +80,22 @@ impl Layout {
         }
     }
     pub fn logo_x(self) -> f32 {
-        ((self.width - self.logo_width) * 0.5).floor()
+        (self.width - self.logo_width) * 0.5
     }
     pub fn buttons(self, update: bool) -> Vec<(u8, Rect)> {
         let mut buttons = vec![];
+        let mut action_y = self.area.y - 28.;
+        if self.area.x + self.area.w - 44. < self.logo_x() + self.logo_width + 72.
+            && action_y < self.toolbar_y + 24.
+        {
+            action_y = self.logo_y.floor() - 26.;
+        }
         for (id, dx) in [(NEW, 44.), (ADD, 20.)] {
             buttons.push((
                 id,
                 Rect {
                     x: self.area.x + self.area.w - dx,
-                    y: self.area.y - 28.,
+                    y: action_y,
                     w: 20.,
                     h: 20.,
                 },
@@ -232,16 +232,19 @@ mod tests {
         ] {
             let l = Layout::new(w, h);
             assert!(l.capacity() <= 32 && l.area.x >= 9. && l.area.y + l.area.h <= h - 4.);
-            assert_eq!(l.area.y + l.card, h - 19.);
-            let lh = (l.logo_width * 44. / 256.).ceil();
+            assert_eq!(l.area.y + l.card, h - 12.);
+            let lh = l.logo_width * 44. / 256.;
             assert!(l.logo_y >= 6. && l.logo_y + lh + 8. <= l.area.y);
             assert!((l.logo_x() + l.logo_width / 2. - w / 2.).abs() <= 0.5);
             let buttons = l.buttons(true);
             let update = buttons[2].1;
-            assert!(update.x + update.w <= buttons[0].1.x || update.y + update.h <= buttons[0].1.y);
-            if w == 512. || w == 604. || w == 1920. {
-                assert!((l.logo_y + lh / 2. - h / 2.).abs() <= 0.5);
-            }
+            assert!(
+                update.x + update.w <= buttons[0].1.x
+                    || update.y + update.h <= buttons[0].1.y
+                    || buttons[0].1.y + 20. <= update.y
+            );
+            assert_eq!(l.logo_y + lh * 0.5, h * 0.5);
+            assert_eq!(l.logo_x() + l.logo_width * 0.5, w * 0.5);
             assert!(l.tile(l.capacity() - 1).x + l.card <= w - 8.);
             assert!(l.buttons(true)[2].1.x + 60. <= w);
             for i in 0..l.capacity() {
