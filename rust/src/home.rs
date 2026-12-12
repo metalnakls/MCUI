@@ -425,6 +425,8 @@ fn launch(title: &mut Title, choice: Option<Choice>) -> Action {
                 .into_iter()
                 .find(|w| w.folder == previous.folder && w.is_same_save(&previous));
             if let Some(world) = now.filter(|w| w.can_play()) {
+                #[cfg(mcr_mod = "show_my_world")]
+                mod_show_my_world::join(mod_show_my_world::key(false, &world.folder));
                 return title.play(world);
             }
             title.worlds_changed();
@@ -492,6 +494,8 @@ fn launch(title: &mut Title, choice: Option<Choice>) -> Action {
                     .iter()
                     .any(|s| s.ip == address)
             {
+                #[cfg(mcr_mod = "show_my_world")]
+                mod_show_my_world::join(mod_show_my_world::key(true, &address));
                 return Action::Connect {
                     address,
                     lan: false,
@@ -801,6 +805,34 @@ impl MainMenu for Home {
 
     fn draw(&self, title: &Title, atlas: &HudAtlas, batch: &mut HudBatch, cursor: (f32, f32)) {
         let layout = Layout::new(batch.width.ceil(), batch.height.ceil());
+        let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        state.refresh(title, layout);
+        #[cfg(mcr_mod = "show_my_world")]
+        {
+            use mod_show_my_world as smw;
+            let id = state
+                .grid
+                .selected
+                .and_then(|i| state.library.order.get(i))
+                .and_then(|&i| {
+                    if let Some(w) = state.library.worlds.get(i) {
+                        Some(smw::key(false, &w.folder))
+                    } else {
+                        state
+                            .library
+                            .servers
+                            .get(i - state.library.worlds.len())
+                            .map(|s| smw::key(true, &s.ip))
+                    }
+                });
+            smw::select(id);
+            smw::panorama!(
+                atlas,
+                &mut *batch,
+                smw::Mode::Home,
+                horizon_client::font::Patch
+            );
+        }
         // Only the decorative title stays in framebuffer space. Buttons and
         // their hit targets continue to share the safe-area transform.
         let start = batch.vertices.len();
@@ -808,8 +840,6 @@ impl MainMenu for Home {
         let logo = layout.logo_bounds(batch.physical_size, batch.scale);
         batch.texture_blit(atlas, "gui/title/minecraft", logo, [0.0; 2], [w, w / 4.0]);
         batch.keep_window_space(start);
-        let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        state.refresh(title, layout);
         let area = layout.area;
         let mut row_tip = None;
         let total = state.count();

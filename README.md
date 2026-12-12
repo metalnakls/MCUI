@@ -51,3 +51,5 @@ available when the package is absent.
 Use `~/mcr/dev mods mcui` after building the matching SDK. In an isolated
 profile, exercise both card types and confirm that keyboard shortcuts affect only
 Home, and that cancelling a deletion preserves the item.
+
+When Show My World is present, the home adapter passes the selected card identity to its preview and starts the join effect after revalidation. Rendering and capture belong to the separate mod.
