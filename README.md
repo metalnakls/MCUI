@@ -17,3 +17,20 @@ With JDK 25:
 Mod Menu 21.0.0-beta.1 is fetched from its public Maven repository. Install `build/libs/mcui-2.jar` alongside Mod Menu and restart Minecraft. Replace the previous UI mod JAR rather than installing both. The internal mod identity remains compatible with existing launcher updates.
 
 Manual check: title layout at different GUI scales, keyboard tab/enter navigation, all five actions, return from child screens, and panorama toggle/speed persistence after restarting. Live UI verification has not been performed by the agent.
+
+## Rust
+
+The Rust edition lives under `rust/` and shares this mod's repository with the
+Fabric edition. Horizon supplies native widgets and the existing world and
+multiplayer flows. MCUI owns the home layout, focus, selection and scrolling.
+Each list keeps its own position in GUI coordinates. The Mods button uses the
+game's cube icon. The update control occupies the bottom row while an update
+is available. The launcher owns the network, signature checks and install.
+
+Run the layout tests with the workspace toolchain from an excluded build
+directory and invoke the resulting test binary.
+
+```sh
+rustc --edition 2024 --test "$HOME/mcr/mods/mcui/rust/src/layout.rs" -o mcui-layout-tests
+./mcui-layout-tests
+```
