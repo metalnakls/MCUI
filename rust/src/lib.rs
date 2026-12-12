@@ -27,7 +27,7 @@ impl mod_api::Hooks for Mcui {
 
     fn client_tick_post(&self, host: &mut dyn mod_api::ClientHost, _: &mut mod_api::ClientTickPostEvent) {
         let mounted = host.setting_bool("ride_camera").unwrap_or(true)
-            && host.local_player().and_then(|p| host.entity_vehicle(p.entity())).is_some();
+            && host.local_player().and_then(|p| p.entity().vehicle(host)).is_some();
         ride_camera(host, mounted);
     }
 
