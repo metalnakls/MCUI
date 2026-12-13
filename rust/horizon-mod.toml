@@ -44,7 +44,7 @@ id = "game_wheel"
 kind = "HEAD"
 target = "horizon_client::game::window_handler::Game<'_>::handle_window_event_as"
 helper = "src/game_wheel.rs"
-bindings = [{ name = "event", ty = "&winit::event::WindowEvent", value = "&event" }, { name = "owner", ty = "&Game<'_>", value = "&*self" }]
+bindings = [{ name = "id", ty = "winit::window::WindowId", value = "id" }, { name = "event", ty = "&winit::event::WindowEvent", value = "&event" }, { name = "owner", ty = "&Game<'_>", value = "&*self" }]
 
 [[native.mixin]]
 id = "remember_lan"
