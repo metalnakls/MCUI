@@ -383,43 +383,16 @@ impl State {
         if self.loading.is_some() {
             return None;
         }
-        self.grid.align(layout, self.count());
-        for (index, rect) in self.grid.cards(layout, self.count()) {
-            if !rect.contains(cursor) {
-                continue;
-            }
-            if index < FIRST_ENTRY {
-                self.grid.cancel_press();
-                self.grid.selected = Some(index);
-                return self.choice();
-            }
-            if let Some((action, _)) = actions(rect).into_iter().find(|(_, r)| r.contains(cursor)) {
-                self.grid.cancel_press();
-                self.grid.selected = Some(index);
-                let index = self.library.order[index - FIRST_ENTRY];
-                if let Some(w) = self.library.worlds.get(index) {
-                    return Some(Choice::ManageWorld(w.clone(), action));
-                }
-                let i = index - self.library.worlds.len();
-                return Some(Choice::ManageServer(
-                    i,
-                    self.library.servers[i].clone(),
-                    action,
-                ));
-            }
-            if self.library.order[index - FIRST_ENTRY] < self.library.worlds.len() {
-                self.grid.cancel_press();
-                self.grid.selected = Some(index);
-                return self.choice();
-            }
-            return if self.grid.press(index, Instant::now()) {
-                self.choice()
-            } else {
-                None
-            };
+        let (slot, action) = self.grid.click(cursor, layout, self.count())?;
+        let Some(action) = action else {
+            return self.choice();
+        };
+        let index = self.library.order[slot - FIRST_ENTRY];
+        if let Some(w) = self.library.worlds.get(index) {
+            return Some(Choice::ManageWorld(w.clone(), action));
         }
-        self.grid.cancel_press();
-        None
+        let i = index - self.library.worlds.len();
+        Some(Choice::ManageServer(i, self.library.servers[i].clone(), action))
     }
 }
 
@@ -1092,13 +1065,6 @@ impl MainMenu for Home {
         button: Option<u8>,
     ) -> Action {
         title.focused_button = None;
-        if button.is_some() {
-            self.0
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .grid
-                .cancel_press();
-        }
         match button {
             Some(UPDATE) if update::press() => return Action::Quit,
             None => {

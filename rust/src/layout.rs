@@ -1,5 +1,5 @@
 //! The grid, keyboard focus and pointer tests use the same scaled GUI pixels.
-use std::time::{Duration, Instant};
+use std::time::Instant;
 pub const CREATE_WORLD: usize = 0;
 pub const ADD_SERVER: usize = 1;
 pub const FIRST_ENTRY: usize = 2;
@@ -146,7 +146,6 @@ pub struct Grid {
     target: f32,
     pub selected: Option<usize>,
     last_frame: Option<Instant>,
-    pressed: Option<(usize, Instant)>,
     columns: usize,
 }
 impl Grid {
@@ -170,7 +169,6 @@ impl Grid {
         self.selected = selected
             .filter(|&i| i < total)
             .or_else(|| (total > 0).then_some(0));
-        self.pressed = None;
         self.align(layout, total);
         self.position = self.target;
         self.last_frame = None;
@@ -186,7 +184,6 @@ impl Grid {
                 self.target = self.target.max((i + 1).saturating_sub(layout.cols) as f32);
             }
             self.columns = layout.cols;
-            self.pressed = None;
         }
         self.target = self.target.min(end);
         self.position = self.position.min(end);
@@ -235,7 +232,6 @@ impl Grid {
                 .unwrap_or(first)
                 .clamp(first, (first + layout.cols).min(total) - 1),
         );
-        self.pressed = None;
     }
     pub fn arrow(&mut self, delta: isize, total: usize, layout: Layout) {
         if total == 0 {
@@ -253,26 +249,34 @@ impl Grid {
             .round()
             .clamp((index + 1).saturating_sub(layout.cols) as f32, index as f32)
             .min(layout.max_first(total) as f32);
-        self.pressed = None;
     }
-    pub fn press(&mut self, index: usize, now: Instant) -> bool {
-        let double = self.pressed.take().is_some_and(|(previous, t)| {
-            index == previous && now.saturating_duration_since(t) < Duration::from_millis(300)
-        });
+    pub fn click(
+        &mut self,
+        cursor: (f32, f32),
+        layout: Layout,
+        total: usize,
+    ) -> Option<(usize, Option<RowAction>)> {
+        self.align(layout, total);
+        let (index, rect) = self
+            .cards(layout, total)
+            .find(|(_, r)| r.contains(cursor))?;
         self.selected = Some(index);
-        if !double {
-            self.pressed = Some((index, now));
-        }
-        double
-    }
-    pub fn cancel_press(&mut self) {
-        self.pressed = None;
+        let action = if index < FIRST_ENTRY {
+            None
+        } else {
+            actions(rect)
+                .into_iter()
+                .find(|(_, r)| r.contains(cursor))
+                .map(|(a, _)| a)
+        };
+        Some((index, action))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
     #[test]
     fn fits() {
         for (w, h) in [
@@ -355,10 +359,9 @@ mod tests {
         let l = Layout::new(512., 320.);
         let mut g = Grid::default();
         g.restore(None, 8, l);
-        assert!(!g.press(0, Instant::now()));
+        assert_eq!(g.selected, Some(0));
         g.scroll(-50., 8, l);
         assert_eq!((g.target, g.selected), (4., Some(4)));
-        assert!(!g.press(4, Instant::now()));
         g.arrow(-1, 8, l);
         assert_eq!((g.target, g.selected), (3., Some(3)));
         g.scroll(50., 8, l);
@@ -395,6 +398,21 @@ mod tests {
         assert_eq!(g.cards(l, FIRST_ENTRY).count(), 2);
     }
     #[test]
+    fn single_click_and_management_are_distinct() {
+        let l = Layout::new(604., 392.);
+        let mut g = Grid::default();
+        g.open_home(None, 8, l);
+        let (i, r) = g.cards(l, 8).find(|(i, _)| *i == FIRST_ENTRY + 1).unwrap();
+        let center = |r: Rect| (r.x + r.w / 2., r.y + r.h / 2.);
+        assert_ne!(g.selected, Some(i));
+        assert_eq!(g.click(center(r), l, 8), Some((i, None)));
+        assert_eq!(g.selected, Some(i));
+        for (action, hit) in actions(r) {
+            assert_eq!(g.click(center(hit), l, 8), Some((i, Some(action))));
+        }
+        assert_eq!(g.click((0., 0.), l, 8), None);
+    }
+    #[test]
     fn navigation() {
         let l = Layout::new(512., 320.);
         let mut grid = Grid::default();
@@ -407,10 +425,6 @@ mod tests {
         assert_eq!(grid.selected, Some(1 + l.cols));
         grid.arrow(20, 13, l);
         assert_eq!(grid.target, l.max_first(13) as f32);
-        let t = Instant::now();
-        assert!(!grid.press(1, t));
-        assert!(!grid.press(2, t));
-        assert!(grid.press(2, t));
         grid.restore(None, 0, l);
         assert_eq!((grid.target, grid.selected), (0., None));
     }
