@@ -507,6 +507,7 @@ fn launch(title: &mut Title, choice: Option<Choice>) -> Action {
                 #[cfg(mcr_mod = "show_my_world")]
                 mod_show_my_world::join(mod_show_my_world::key(true, &address));
                 return Action::Connect {
+                    server_name: None,
                     address,
                     lan: false,
                     realm: false,
