@@ -624,12 +624,12 @@ fn card_frame(atlas: &HudAtlas, batch: &mut HudBatch, r: Rect, selected: bool, h
         w,
         h,
         if hovered {
-            rgba(255, 254, 247, 255)
+            rgba(184, 184, 184, 255)
         } else {
-            rgba(243, 240, 230, 255)
+            rgba(162, 162, 162, 255)
         },
     );
-    batch.fill(atlas, x, y + h - 1., w, 1., rgba(171, 165, 150, 255));
+    batch.fill(atlas, x, y + h - 1., w, 1., rgba(92, 92, 92, 255));
 }
 
 fn control(id: u8, rect: Rect, label: String, key: &'static str, enabled: bool) -> Button {
@@ -639,6 +639,7 @@ fn control(id: u8, rect: Rect, label: String, key: &'static str, enabled: bool) 
         w: rect.w,
         id,
         label,
+        label_key: None,
         enabled,
         agent_id: Some(key),
         icon: None,
@@ -907,9 +908,9 @@ impl MainMenu for Home {
                 widgets::record_as(&label, [x, y, w, h], enabled, Kind::Row);
                 widgets::widget_cursor(hovered, enabled);
                 let ink = if enabled {
-                    rgba(48, 46, 41, 255)
+                    rgba(25, 25, 25, 255)
                 } else {
-                    rgba(151, 148, 143, 255)
+                    rgba(76, 76, 76, 255)
                 };
                 let glyph = if i == CREATE_WORLD {
                     [
@@ -991,12 +992,9 @@ impl MainMenu for Home {
                 let pixels = state.library.icons[i - state.library.worlds.len()]
                     .as_deref()
                     .map(Vec::as_slice);
-                // Match world previews. Clip only the picture, before the server badge.
-                let side = pw.max(ph);
-                let origin = py - ((side - ph) / 2.).floor();
-                multiplayer::draw_server_icon(atlas, batch, pixels, slot, px, origin);
-                batch.scale_since(start, px, origin, side / 32., side / 32.);
-                batch.clip_since(start, px, py, px + pw, py + ph);
+                let icon = Rect { x: px, y: py, w: pw, h: ph }.square_fit();
+                multiplayer::draw_server_icon(atlas, batch, pixels, slot, icon.x, icon.y);
+                batch.scale_since(start, icon.x, icon.y, icon.w / 32., icon.h / 32.);
                 if !hovered {
                     state.library.reports[i - state.library.worlds.len()].badge(
                         atlas,
@@ -1027,9 +1025,9 @@ impl MainMenu for Home {
                 px,
                 y + h - 23.,
                 if enabled {
-                    rgba(27, 26, 23, 255)
+                    rgba(17, 17, 17, 255)
                 } else {
-                    rgba(129, 76, 66, 255)
+                    rgba(76, 30, 20, 255)
                 },
                 false,
             );
@@ -1038,7 +1036,7 @@ impl MainMenu for Home {
                 &detail,
                 px,
                 y + h - 12.,
-                rgba(87, 84, 78, 255),
+                rgba(44, 44, 44, 255),
                 false,
             );
             if hovered {

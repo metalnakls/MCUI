@@ -16,6 +16,17 @@ pub struct Rect {
 }
 
 impl Rect {
+    /// Both the server icon slot and the unknown-server sprite are square.
+    pub fn square_fit(self) -> Self {
+        let side = self.w.min(self.h);
+        Self {
+            x: self.x + (self.w - side) * 0.5,
+            y: self.y + (self.h - side) * 0.5,
+            w: side,
+            h: side,
+        }
+    }
+
     pub fn contains(self, (x, y): (f32, f32)) -> bool {
         x >= self.x && y >= self.y && x < self.x + self.w && y < self.y + self.h
     }
@@ -277,6 +288,17 @@ impl Grid {
 mod tests {
     use super::*;
     use std::time::Duration;
+    #[test]
+    fn server_preview_fits_without_crop() {
+        for (w, h) in [(52., 28.), (120., 96.), (72., 72.), (60., 86.)] {
+            let frame = Rect { x: 10., y: 8., w, h };
+            let icon = frame.square_fit();
+            assert_eq!(icon.w, icon.h);
+            assert_eq!(icon.w, w.min(h));
+            assert_eq!(icon.x - frame.x, frame.x + w - icon.x - icon.w);
+            assert_eq!(icon.y - frame.y, frame.y + h - icon.y - icon.h);
+        }
+    }
     #[test]
     fn fits() {
         for (w, h) in [
