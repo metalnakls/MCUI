@@ -12,6 +12,7 @@ pub enum Phase {
     Hidden,
     Checking,
     Available,
+    Connecting,
     Downloading(u8),
     Verifying,
     Ready(String),
@@ -37,7 +38,11 @@ impl Phase {
         if bytes.len() > 8192 {
             return None;
         }
-        let state: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+        Self::parse(&bytes)
+    }
+
+    fn parse(bytes: &[u8]) -> Option<Self> {
+        let state: serde_json::Value = serde_json::from_slice(bytes).ok()?;
         match state.get("phase")?.as_str()? {
             "checking" => Some(Self::Checking),
             "available" => Some(Self::Available),
@@ -45,9 +50,13 @@ impl Phase {
             "failed" => Some(Self::Failed),
             "downloading" => {
                 let fraction = state.get("progress")?.as_f64()?;
-                Some(Self::Downloading(
-                    (fraction.clamp(0.0, 1.0) * 100.0).floor() as u8,
-                ))
+                if !(0.0..=1.0).contains(&fraction) {
+                    return None;
+                }
+                if fraction == 0.0 {
+                    return Some(Self::Connecting);
+                }
+                Some(Self::Downloading((fraction * 100.0).floor() as u8))
             }
             "verifying" => Some(Self::Verifying),
             "ready" => {
@@ -86,12 +95,22 @@ impl Session {
         })
     }
 
+    fn current(&self) -> Phase {
+        let phase = Phase::from_session(&self.dir).unwrap_or_default();
+        // The worker still reports the old failure until it consumes the request.
+        if phase == Phase::Failed && self.dir.join("retry").is_file() {
+            Phase::Checking
+        } else {
+            phase
+        }
+    }
+
     fn status(&mut self, now: Instant) -> Phase {
         if self
             .read_at
             .is_none_or(|t| now.duration_since(t) >= Duration::from_millis(250))
         {
-            self.seen = Phase::from_session(&self.dir).unwrap_or_default();
+            self.seen = self.current();
             self.read_at = Some(now);
         }
         self.seen.clone()
@@ -99,7 +118,7 @@ impl Session {
 
     fn press(&mut self) -> bool {
         // Never reinterpret a click on "Retry" as permission to quit.
-        let current = Phase::from_session(&self.dir).unwrap_or_default();
+        let current = self.current();
         if self.seen != current {
             self.seen = current;
             return false;
@@ -167,6 +186,25 @@ pub fn finish(success: bool) {
 mod tests {
     use super::*;
     #[test]
+    fn download_state_distinguishes_waiting_from_data() {
+        for (fraction, expected) in [
+            ("0", Some(Phase::Connecting)),
+            ("0.00001", Some(Phase::Downloading(0))),
+            ("0.01", Some(Phase::Downloading(1))),
+            ("0.255", Some(Phase::Downloading(25))),
+            ("1", Some(Phase::Downloading(100))),
+            ("-1", None),
+            ("1.5", None),
+            ("null", None),
+        ] {
+            let bytes = format!(r#"{{"phase":"downloading","progress":{fraction}}}"#);
+            let phase = Phase::parse(bytes.as_bytes());
+            assert_eq!(phase, expected);
+            assert!(!phase.is_some_and(|p| p.enabled()));
+        }
+    }
+
+    #[test]
     fn only_a_matching_click_and_successful_exit_acknowledge() {
         let dir = std::env::temp_dir().join(format!("mcui-{}", std::process::id()));
         fs::create_dir(&dir).unwrap();
@@ -207,6 +245,11 @@ mod tests {
         assert_eq!(tick(&mut s), Phase::Failed);
         assert!(!s.press());
         assert!(dir.join("retry").exists());
+        assert_eq!(tick(&mut s), Phase::Checking);
+        assert!(!s.press());
+        fs::remove_file(dir.join("retry")).unwrap();
+        write(r#"{"phase":"downloading","progress":0}"#);
+        assert_eq!(tick(&mut s), Phase::Connecting);
         write(ready);
         assert!(!s.press());
         s.finish(true).unwrap();

@@ -11,6 +11,8 @@
   "mcui.found": "есть",
   "mcui.check.short": "поиск",
   "mcui.verify.short": "файл",
+  "mcui.connecting": "Подключение",
+  "mcui.wait.short": "ждем",
   "mcui.download": "Загрузка",
   "mcui.verify": "Проверка обновления",
   "mcui.update": "обновить",

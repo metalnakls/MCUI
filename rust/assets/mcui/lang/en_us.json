@@ -11,6 +11,8 @@
   "mcui.found": "found",
   "mcui.check.short": "check",
   "mcui.verify.short": "verify",
+  "mcui.connecting": "Connecting",
+  "mcui.wait.short": "wait",
   "mcui.download": "Downloading",
   "mcui.verify": "Verifying update",
   "mcui.update": "update",

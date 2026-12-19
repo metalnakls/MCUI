@@ -44,7 +44,7 @@ failed save cancels the request. A successful shutdown writes `apply` for the
 worker, which independently checks the process exit, signature and archive.
 Home shows a passive status button while checking, after detection, during
 download and during verification. Current or offline sessions hide it.
-Only a verified update or a retry accepts clicks. Retrying never requests a restart.
+The first byte changes Connecting to a download percentage. Positive progress below one percent displays <1%. The old error stays hidden while the launcher consumes a retry. Only a verified update or a retry accepts clicks. Retrying never requests a restart.
 
 The Horizon project root is `rust/`. Its SDK module provides the view to the
 title and pause screens. The injected adapter in `src/home.rs` draws using the

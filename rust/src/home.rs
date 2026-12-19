@@ -57,13 +57,22 @@ pub fn provider() -> MenuProvider {
     }
 }
 
+fn percent_label(percent: u8) -> String {
+    if percent == 0 {
+        "<1%".into()
+    } else {
+        format!("{percent}%")
+    }
+}
+
 fn utility() -> Option<Utility> {
     let phase = update::status();
     let label = match &phase {
         Phase::Hidden => return None,
         Phase::Checking => tr("mcui.check_update", "Checking"),
         Phase::Available => tr("mcui.available", "Update available"),
-        Phase::Downloading(percent) => format!("{} {percent}%", tr("mcui.download", "Downloading")),
+        Phase::Connecting => tr("mcui.connecting", "Connecting"),
+        Phase::Downloading(percent) => format!("{} {}", tr("mcui.download", "Downloading"), percent_label(*percent)),
         Phase::Verifying => tr("mcui.verify", "Verifying update"),
         Phase::Ready(_) => tr("mcui.update", "update"),
         Phase::Failed => tr("mcui.retry", "Retry Update"),
@@ -78,6 +87,7 @@ fn arrow(atlas: &HudAtlas, batch: &mut HudBatch, x: f32, y: f32) {
     // Pixel runs on a 13 by 14 grid. The tray doubles as a progress bar.
     let phase = update::status();
     let done = match phase {
+        Phase::Connecting => 0.0,
         Phase::Downloading(p) => f32::from(p) / 100.0,
         _ => 1.0,
     };
@@ -750,8 +760,9 @@ impl MainMenu for Home {
                 let caption = match &phase {
                     Phase::Checking => tr("mcui.check_update", "Checking"),
                     Phase::Available => tr("mcui.available", "Update available"),
+                    Phase::Connecting => tr("mcui.connecting", "Connecting"),
                     Phase::Downloading(percent) => {
-                        format!("{} {percent}%", tr("mcui.download", "Downloading"))
+                        format!("{} {}", tr("mcui.download", "Downloading"), percent_label(*percent))
                     }
                     Phase::Verifying => tr("mcui.verifying", "Verifying"),
                     Phase::Failed => tr("mcui.retry.short", "retry"),
@@ -760,7 +771,8 @@ impl MainMenu for Home {
                 let room = button.w - 20.0;
                 let caption = if HudBatch::text_width(atlas, &caption) > room {
                     match phase {
-                        Phase::Downloading(percent) => format!("{percent}%"),
+                        Phase::Connecting => tr("mcui.wait.short", "wait"),
+                        Phase::Downloading(percent) => percent_label(percent),
                         Phase::Available => tr("mcui.found", "found"),
                         Phase::Checking => tr("mcui.check.short", "check"),
                         Phase::Verifying => tr("mcui.verify.short", "verify"),
