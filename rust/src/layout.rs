@@ -451,3 +451,16 @@ mod tests {
         assert_eq!((grid.target, grid.selected), (0., None));
     }
 }
+
+/// Keep the latest save first and new discoveries together ahead of older saves.
+pub fn lan_slot(total: usize, discovered: usize) -> usize {
+    discovered + usize::from(total > discovered)
+}
+
+#[test]
+fn discovery_order() {
+    assert_eq!(lan_slot(0,0),0);
+    assert_eq!(lan_slot(1,1),1);
+    assert_eq!(lan_slot(20,0),1);
+    assert_eq!(lan_slot(21,1),2);
+}

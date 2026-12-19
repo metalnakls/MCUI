@@ -121,6 +121,8 @@ struct Library {
     status: Option<mpsc::Receiver<(usize, ServerReport)>>,
     worlds: Vec<WorldEntry>,
     servers: Vec<ServerEntry>,
+    lan: Option<horizon_client::lan::discovery::Scanner>,
+    saved: usize,
     icons: Vec<Option<Arc<Vec<u8>>>>,
 }
 
@@ -293,6 +295,8 @@ impl Library {
             reports,
             status,
             worlds,
+            saved: servers.len(),
+            lan: None,
             servers,
             icons,
         }
@@ -333,6 +337,26 @@ impl State {
         if let Some(rx) = &self.library.status {
             for (i, report) in rx.try_iter() {
                 self.library.reports[i] = report;
+            }
+        }
+        if self.loading.is_none() && self.started && title.allows_multiplayer && title.skip_multiplayer_warning {
+            let library = &mut self.library;
+            let scanner = library.lan.get_or_insert_with(horizon_client::lan::discovery::Scanner::start);
+            for (_, game) in scanner.take_found() {
+                let Some(endpoint) = game.join else { continue };
+                let address = endpoint.to_string();
+                if library.servers.iter().any(|entry| entry.ip == address) { continue; }
+                let name: String = game.motd.chars().filter(|c| !c.is_control() && !matches!(*c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')).take(64).collect();
+                let label = if name.trim().is_empty() { "LAN" } else { name.trim() };
+                let slot = lan_slot(library.order.len(), library.servers.len() - library.saved);
+                library.order.insert(slot, library.worlds.len() + library.servers.len());
+                if let Some(selected) = &mut self.grid.selected
+                    && *selected >= FIRST_ENTRY + slot {
+                    *selected += 1;
+                }
+                library.servers.push(ServerEntry::new(label, &address));
+                library.icons.push(None);
+                library.reports.push(ServerReport { message: "LAN".into(), ..Default::default() });
             }
         }
         let Some(receiver) = self.loading.as_ref() else {
@@ -386,7 +410,7 @@ impl State {
         self.library
             .servers
             .get(i - self.library.worlds.len())
-            .map(|s| Choice::Server(s.ip.clone()))
+            .map(|s| if i - self.library.worlds.len() >= self.library.saved { Choice::Lan(s.ip.clone(),s.name.clone()) } else { Choice::Server(s.ip.clone()) })
     }
 
     fn select(&mut self, cursor: (f32, f32), layout: Layout) -> Option<Choice> {
@@ -402,6 +426,7 @@ impl State {
             return Some(Choice::ManageWorld(w.clone(), action));
         }
         let i = index - self.library.worlds.len();
+        if i >= self.library.saved { return self.choice(); }
         Some(Choice::ManageServer(i, self.library.servers[i].clone(), action))
     }
 }
@@ -411,6 +436,7 @@ enum Choice {
     Add,
     World(WorldEntry),
     Server(String),
+    Lan(String, String),
     ManageWorld(WorldEntry, RowAction),
     ManageServer(usize, ServerEntry, RowAction),
 }
@@ -495,6 +521,9 @@ fn launch(title: &mut Title, choice: Option<Choice>) -> Action {
             {
                 title.set_mode(Mode::Multiplayer(*next));
             }
+        }
+        Some(Choice::Lan(address, name)) if title.allows_multiplayer && title.skip_multiplayer_warning => {
+            return Action::Connect { address, server_name: Some(name), lan: true, realm: false };
         }
         Some(Choice::Server(address)) if title.allows_multiplayer => {
             if !title.skip_multiplayer_warning {
@@ -933,8 +962,8 @@ impl MainMenu for Home {
                     },
                     String::new(),
                     mp,
-                    mp,
-                    mp,
+                    mp && j < state.library.saved,
+                    mp && j < state.library.saved,
                 )
             };
             widgets::record_as(name, [x, y, w, h], enabled, Kind::Row);
@@ -952,7 +981,7 @@ impl MainMenu for Home {
                 let icon = Rect { x: px, y: py, w: pw, h: ph }.square_fit();
                 multiplayer::draw_server_icon(atlas, batch, pixels, slot, icon.x, icon.y);
                 batch.scale_since(start, icon.x, icon.y, icon.w / 32., icon.h / 32.);
-                if !hovered {
+                if !hovered && i - state.library.worlds.len() < state.library.saved {
                     state.library.reports[i - state.library.worlds.len()].badge(
                         atlas,
                         batch,
@@ -997,8 +1026,9 @@ impl MainMenu for Home {
                 false,
             );
             if hovered {
-                row_tip =
-                    draw_row_actions(atlas, batch, rect, cursor, edit, delete, world.is_none());
+                if edit || delete || world.is_some() {
+                    row_tip = draw_row_actions(atlas, batch, rect, cursor, edit, delete, world.is_none());
+                }
                 if row_tip.is_none() && (label != *name || detail != description) {
                     row_tip = Some((format!("{name} · {description}"), rect));
                 }
@@ -1084,6 +1114,7 @@ impl MainMenu for Home {
     fn invalidate(&self) {
         let mut s = self.0.lock().unwrap_or_else(|e| e.into_inner());
         s.started = false;
+        s.library.lan = None;
         s.loading = None;
     }
 }
