@@ -546,59 +546,6 @@ fn fit(atlas: &HudAtlas, s: &str, width: f32) -> String {
     result
 }
 
-// Use the installed block texture only when there is no saved home view.
-// The panorama occupies the bottom half of the shared image, maps the top left.
-fn dirt_backdrop(title: &Title, atlas: &HudAtlas, batch: &mut HudBatch) {
-    static TILE: std::sync::OnceLock<Option<Vec<u8>>> = std::sync::OnceLock::new();
-    let start = batch.vertices.len();
-    let [w, h] = batch.physical_size.map(|n| n as f32 / batch.scale);
-    let tile = TILE.get_or_init(|| {
-        let root = std::env::var_os("MCR_RESOURCES_DIR")
-            .map(PathBuf::from)
-            .or_else(|| title.saves.parent().map(|p| p.join("resources")))?;
-        let bytes = std::fs::read(root.join("assets/minecraft/textures/block/dirt.png")).ok()?;
-        let (width, height, rgba) = horizon_client::hud::decode_bytes(&bytes).ok()?;
-        (width == 16 && height == 16).then_some(rgba)
-    });
-    let uv = if let Some(r) = atlas.sprites.get("block/dirt") {
-        Some([r.u0, r.v0, r.u1, r.v1])
-    } else if let (Some(bytes), Some(r)) = (tile, atlas.sprites.get("horizon/modimage")) {
-        let (aw, ah) = (atlas.width as f32, atlas.height as f32);
-        let x = (r.u0 * aw).round() as u32 + 1008;
-        let y = (r.v0 * ah).round() as u32 + 496;
-        batch.patches.push(horizon_client::font::Patch {
-            x,
-            y,
-            width: 16,
-            height: 16,
-            rgba: bytes.to_vec(),
-        });
-        Some([
-            x as f32 / aw,
-            y as f32 / ah,
-            (x + 16) as f32 / aw,
-            (y + 16) as f32 / ah,
-        ])
-    } else {
-        None
-    };
-    if let Some([u, v, right, bottom]) = uv {
-        for j in 0..(h / 32.).ceil() as usize {
-            for i in 0..(w / 32.).ceil() as usize {
-                let (x, y) = (i as f32 * 32., j as f32 * 32.);
-                batch.quad(
-                    [[x, y], [x + 32., y], [x + 32., y + 32.], [x, y + 32.]],
-                    [[u, v], [right, v], [right, bottom], [u, bottom]],
-                    rgba(64, 64, 64, 255),
-                );
-            }
-        }
-    } else {
-        batch.fill(atlas, 0., 0., w, h, rgba(35, 25, 18, 255));
-    }
-    batch.keep_window_space(start);
-}
-
 fn card_frame(atlas: &HudAtlas, batch: &mut HudBatch, r: Rect, selected: bool, hovered: bool) {
     let Rect { x, y, w, h } = r;
     batch.fill(atlas, x + 1., y + 3., w, h, rgba(0, 0, 0, 92));
@@ -832,41 +779,38 @@ impl MainMenu for Home {
         }
     }
 
+    #[cfg(mcr_mod = "show_my_world")]
+    fn prepare_backdrop(&self, title: &Title, batch: &HudBatch) {
+        use mod_show_my_world as smw;
+        let layout = Layout::new(batch.width.ceil(), batch.height.ceil());
+        let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        state.refresh(title, layout);
+        if state.loading.is_some() {
+            return;
+        }
+        let id = state
+            .grid
+            .selected
+            .and_then(|i| i.checked_sub(FIRST_ENTRY))
+            .and_then(|i| state.library.order.get(i))
+            .and_then(|&i| {
+                if let Some(w) = state.library.worlds.get(i) {
+                    Some(smw::key(false, &w.folder))
+                } else {
+                    state
+                        .library
+                        .servers
+                        .get(i - state.library.worlds.len())
+                        .map(|s| smw::key(true, &s.ip))
+                }
+            });
+        smw::select(id);
+    }
+
     fn draw(&self, title: &Title, atlas: &HudAtlas, batch: &mut HudBatch, cursor: (f32, f32)) {
         let layout = Layout::new(batch.width.ceil(), batch.height.ceil());
         let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
         state.refresh(title, layout);
-        let background = batch.vertices.len();
-        #[cfg(mcr_mod = "show_my_world")]
-        {
-            use mod_show_my_world as smw;
-            let id = state
-                .grid
-                .selected
-                .and_then(|i| i.checked_sub(FIRST_ENTRY))
-                .and_then(|i| state.library.order.get(i))
-                .and_then(|&i| {
-                    if let Some(w) = state.library.worlds.get(i) {
-                        Some(smw::key(false, &w.folder))
-                    } else {
-                        state
-                            .library
-                            .servers
-                            .get(i - state.library.worlds.len())
-                            .map(|s| smw::key(true, &s.ip))
-                    }
-                });
-            smw::select(id);
-            smw::panorama!(
-                atlas,
-                &mut *batch,
-                smw::Mode::Home,
-                horizon_client::font::Patch
-            );
-        }
-        if batch.vertices.len() == background {
-            dirt_backdrop(title, atlas, batch);
-        }
         // Only the decorative title stays in framebuffer space. Buttons and
         // their hit targets continue to share the safe-area transform.
         let start = batch.vertices.len();
