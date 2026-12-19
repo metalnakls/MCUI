@@ -128,7 +128,7 @@ struct Library {
 
 // Keep successful joins local to this player. The append-only records use
 // a stable address fingerprint and never rewrite servers.dat.
-fn server_key(address: &str) -> u64 {
+pub(super) fn server_key(address: &str) -> u64 {
     address.trim().bytes().fold(0xcbf29ce484222325u64, |h, b| {
         (h ^ u64::from(b.to_ascii_lowercase())).wrapping_mul(0x100000001b3)
     })

@@ -79,3 +79,16 @@ kind = "HEAD"
 target = "horizon_client::game::native_hooks::render_frame_pre::Game<'_>::native_render_frame_pre"
 helper = "src/home_return.rs"
 bindings = [{ name = "game", ty = "&mut Game<'_>", value = "&mut *self" }]
+
+[[native.mixin]]
+id = "remember_chat_warning"
+kind = "MODIFY_EXPRESSION_VALUE"
+target = "horizon_client::game::insecure_chat::Game<'_>::add_insecure_chat_toast"
+selector = "self.insecure_chat.take_due(remote.client_enforces_secure_chat())"
+require = 1
+ordinal = 0
+helper = "src/chat_warning.rs"
+bindings = [
+ { name = "toast", ty = "Option<horizon_client::toasts::SystemToast>", value = "$value" },
+ { name = "game", ty = "&crate::game::Game<'_>", value = "&*self" },
+]
