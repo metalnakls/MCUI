@@ -72,3 +72,10 @@ kind = "HEAD"
 target = "horizon_client::game::options::Game<'_>::open_options"
 helper = "src/options_cursor.rs"
 bindings = [{ name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" }]
+
+[[native.mixin]]
+id = "home_return"
+kind = "HEAD"
+target = "horizon_client::game::native_hooks::render_frame_pre::Game<'_>::native_render_frame_pre"
+helper = "src/home_return.rs"
+bindings = [{ name = "game", ty = "&mut Game<'_>", value = "&mut *self" }]
