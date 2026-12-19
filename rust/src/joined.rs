@@ -1,10 +1,13 @@
 fn mcui_joined(game: &mut Game<'_>) {
     use mod_mcui::lan;
-    if let Some(address) = game.server_address() {
-        crate::game::mcui_home::joined(address);
-    }
     if !game.on("mcui") || game.options.developer_single_player {
         return;
+    }
+    // Horizon keeps the last external connection while a local world runs.
+    if game.integrated.is_none()
+        && let Some(address) = game.last_server.address()
+    {
+        crate::game::mcui_home::joined(address);
     }
     let Some(server) = &game.integrated else {
         return;

@@ -28,7 +28,7 @@ bindings = [{ name = "other", ty = "Option<horizon_client::title::MenuProvider>"
 [[native.mixin]]
 id = "joined"
 kind = "HEAD"
-target = "horizon_client::game::extras::reconnect::Game<'_>::extras_joined"
+target = "horizon_client::game::native_hooks::client_player_logging_in::Game<'_>::native_client_player_logging_in"
 helper = "src/joined.rs"
 bindings = [{ name = "game", ty = "&mut Game<'_>", value = "&mut *self" }]
 
