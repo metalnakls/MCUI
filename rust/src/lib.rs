@@ -22,6 +22,10 @@ struct Mcui;
 #[mod_api::horizon_mod]
 impl mod_api::Hooks for Mcui {
     fn register(&self, r: &mut dyn mod_api::Registrar, _: &mod_api::RegistrationContext) {
+        r.register_key_mapping(
+            mod_api::KeyRegistration::new("game_mode", "key.keyboard.v")
+                .label("mcui.key.game_mode"),
+        );
         r.register_setting(mod_api::SettingSpec::toggle("ride_camera", "mcui.setting.ride_camera", true)).expect("ride_camera");
     }
 

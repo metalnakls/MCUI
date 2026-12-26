@@ -21,5 +21,6 @@
   "mcui.world.corrupt": "Recovery required",
   "mcui.world.incompatible": "Incompatible world",
   "mcui.retry.short": "retry",
+  "mcui.key.game_mode": "Survival / Creative",
   "mcui.setting.ride_camera": "Third person while riding"
 }

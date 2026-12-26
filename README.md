@@ -20,6 +20,10 @@ Manual check: title layout at different GUI scales, keyboard tab/enter navigatio
 
 ## Rust
 
+Press V in gameplay to switch between Survival and Creative. Rebind it in Controls.
+This uses the same permissions and server confirmation as the native game mode switcher.
+It leaves Adventure, Spectator, typing and debug chords alone.
+
 The Rust edition lives under `rust/` and shares this mod's repository with the
 Fabric edition. Horizon supplies native widgets and the existing world and
 multiplayer flows. MCUI owns the home layout, focus, selection and scrolling.

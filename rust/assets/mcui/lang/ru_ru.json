@@ -21,5 +21,6 @@
   "mcui.world.corrupt": "Требуется восстановление",
   "mcui.world.incompatible": "Несовместимый мир",
   "mcui.retry.short": "повтор",
+  "mcui.key.game_mode": "Выживание / Творчество",
   "mcui.setting.ride_camera": "Вид от третьего лица при езде"
 }

@@ -92,3 +92,15 @@ bindings = [
  { name = "toast", ty = "Option<horizon_client::toasts::SystemToast>", value = "$value" },
  { name = "game", ty = "&crate::game::Game<'_>", value = "&*self" },
 ]
+
+[[native.mixin]]
+id = "game_mode"
+kind = "HEAD"
+target = "horizon_client::game::native_hooks::input_key::Game<'_>::native_input_key"
+helper = "src/game_mode.rs"
+bindings = [
+    {name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self"},
+    {name = "key", ty = "&str", value = "key"},
+    {name = "action", ty = "mod_api::KeyAction", value = "action"},
+    {name = "modifiers", ty = "u32", value = "modifiers"},
+]
