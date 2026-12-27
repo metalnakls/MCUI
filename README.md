@@ -78,7 +78,8 @@ require explicit network authorization.
 
 ## Skins
 
-Click the Home player to open the macOS PNG picker. Swipe over the player
+Click the Home player to open the native PNG sheet on the game window.
+MCUI reads and decodes the selection in the background. Swipe over the player
 or right-click to cycle through recent skins. Other gestures still move the
 world strip. The local history keeps 22 distinct images per profile and
 compares decoded pixels instead of filenames. It accepts 64×64 and legacy

@@ -11,7 +11,6 @@ use mod_mcui::{
 };
 use std::{
     path::{Path, PathBuf},
-    process::{Command, Stdio},
     sync::{Mutex, OnceLock, mpsc},
     time::{Duration, Instant},
 };
@@ -21,6 +20,7 @@ struct Wardrobe {
     file: Option<PathBuf>,
     history: History,
     picker: Option<mpsc::Receiver<std::io::Result<Option<Skin>>>>,
+    retry: bool,
     last: Instant,
     lift: f32,
     swipe: f32,
@@ -86,6 +86,7 @@ fn state() -> std::sync::MutexGuard<'static, Wardrobe> {
                 file,
                 history,
                 picker: None,
+                retry: false,
                 last: Instant::now(),
                 lift: 0.,
                 swipe: 0.,
@@ -123,42 +124,33 @@ impl Wardrobe {
                 true
             }),
             Ok(Ok(None)) => {}
+            Ok(Err(_)) => self.retry = true,
             _ => log::warn!("MCUI could not open the selected skin"),
         }
     }
-    fn pick(&mut self) {
+    fn reserve_picker(&mut self) -> Option<mpsc::Sender<std::io::Result<Option<Skin>>>> {
         if self.picker.is_some() || self.file.is_none() {
-            return;
+            return None;
         }
         let (tx, rx) = mpsc::channel();
-        let result = std::thread::Builder::new()
-            .name("MCUI skin picker".into())
-            .spawn(move || {
-                let _ = tx.send(pick_png());
-            });
-        if result.is_ok() {
-            self.picker = Some(rx)
-        }
+        self.picker = Some(rx);
+        Some(tx)
     }
 }
-fn pick_png() -> std::io::Result<Option<Skin>> {
-    let bin = std::env::current_exe()?.with_file_name("Minecraft");
-    if !bin.parent().is_some_and(|p| p.ends_with("Contents/MacOS")) {
-        return Err(std::io::Error::other("missing launcher"));
+fn pick(retry: bool) {
+    // AppKit can reenter window event handling. Never hold STORE across the call.
+    #[cfg(target_os = "macos")]
+    {
+        let reply = state().reserve_picker();
+        if let Some(reply) = reply
+            && let Err(e) = mod_mcui::panel::open(reply, decode, retry)
+        {
+            state().picker = None;
+            log::warn!("MCUI cannot present the skin picker: {e}");
+        }
     }
-    let output = Command::new(bin)
-        .arg("--pick-skin")
-        .stdin(Stdio::null())
-        .output()?;
-    if !output.status.success() {
-        return Err(std::io::Error::other("picker failed"));
-    }
-    if output.stdout.is_empty() {
-        return Ok(None);
-    }
-    decode(&output.stdout)
-        .map(Some)
-        .ok_or_else(|| std::io::Error::other("invalid PNG"))
+    #[cfg(not(target_os = "macos"))]
+    let _ = retry;
 }
 
 pub fn current() -> Option<Skin> {
@@ -179,7 +171,7 @@ pub fn left(cursor: (f32, f32), size: (f32, f32)) -> bool {
     if !inside(cursor, size) {
         return false;
     }
-    state().pick();
+    pick(false);
     true
 }
 pub fn right(event: &WindowEvent, title: Option<&Title>, cursor: (f32, f32), size: (f32, f32)) {
@@ -244,7 +236,11 @@ pub fn draw(atlas: &HudAtlas, batch: &mut HudBatch, cursor: (f32, f32), layout: 
     let target = if hover || s.picker.is_some() { 1. } else { 0. };
     s.lift += (target - s.lift) * (1. - (-17. * dt).exp());
     let lift = s.lift;
+    let retry = std::mem::take(&mut s.retry);
     drop(s);
+    if retry {
+        pick(true);
+    }
     widgets::widget_cursor(hover, true);
     let (base, unit, slim) = if let Some(img) = image {
         // Use a 64px square in the top-right of the shared mod page.

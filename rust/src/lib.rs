@@ -3,6 +3,8 @@
 pub mod appearance;
 pub mod wardrobe;
 pub mod mannequin;
+#[cfg(target_os = "macos")]
+pub mod panel;
 mod ride;
 use mod_api::CameraType;
 
