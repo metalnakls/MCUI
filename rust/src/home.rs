@@ -445,13 +445,7 @@ fn launch(title: &mut Title, choice: Option<Choice>) -> Action {
     match choice {
         Some(Choice::Create) => title.open_new_world(),
         Some(Choice::Add) if title.allows_multiplayer => {
-            title.set_mode(Mode::Multiplayer(Screen::Edit {
-                index: None,
-                name: tr("selectServer.defaultName", "Minecraft Server"),
-                address: String::new(),
-                focus: 1,
-                packs: None,
-            }));
+            title.set_mode(Mode::Multiplayer(Screen::add_server()));
         }
 
         Some(Choice::World(previous)) => {
@@ -497,6 +491,7 @@ fn launch(title: &mut Title, choice: Option<Choice>) -> Action {
                     address: entry.ip.clone(),
                     focus: 0,
                     packs: entry.accept_textures,
+                    save_error: false,
                 }));
                 return Action::None;
             }
