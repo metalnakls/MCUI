@@ -42,7 +42,7 @@ impl mod_api::Hooks for Mcui {
             | "minecraft:contextual_info_bar" | "minecraft:selected_item_name")
             && host.local_player()
                 .and_then(|p| host.living(p.entity()))
-                .and_then(|p| host.living_is_sleeping(p)) == Some(true)
+                .and_then(|p| p.is_sleeping(host)) == Some(true)
         {
             return mod_api::Flow::Cancel;
         }
