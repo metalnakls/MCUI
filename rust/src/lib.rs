@@ -36,6 +36,19 @@ impl mod_api::Hooks for Mcui {
         r.register_setting(mod_api::SettingSpec::toggle("ride_camera", "mcui.setting.ride_camera", true)).expect("ride_camera");
     }
 
+    fn gui_layer_pre(&self, host: &dyn mod_api::ClientHost, event: &mut mod_api::GuiLayerPreEvent<'_>) -> mod_api::Flow {
+        // The bed controls cover the hotbar and its decorations. Keep chat and the sleep overlay.
+        if matches!(event.layer, "minecraft:hotbar" | "minecraft:player_health"
+            | "minecraft:contextual_info_bar" | "minecraft:selected_item_name")
+            && host.local_player()
+                .and_then(|p| host.living(p.entity()))
+                .and_then(|p| host.living_is_sleeping(p)) == Some(true)
+        {
+            return mod_api::Flow::Cancel;
+        }
+        mod_api::Flow::Continue
+    }
+
     fn client_tick_post(&self, host: &mut dyn mod_api::ClientHost, _: &mut mod_api::ClientTickPostEvent) {
         let mounted = host.setting_bool("ride_camera").unwrap_or(true)
             && host.local_player().and_then(|p| p.entity().vehicle(host)).is_some();
