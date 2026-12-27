@@ -85,6 +85,10 @@ world strip. The local history keeps 22 distinct images per profile and
 compares decoded pixels instead of filenames. It accepts 64×64 and legacy
 64×32 skins. Skin Customization puts Auto, Classic and Slim below Show Armor.
 
+The top-right effects list omits ambient Regeneration I with hidden particles
+and icon lasting up to a minute, as sent by Healing Campfire. The inventory
+keeps the full effect list. Ordinary potions and other effects stay visible.
+
 The client advertises `mcui:skin_v1` on join. It sends the selected image to
 servers that advertise support and shares later changes to the model and
 armor visibility. The server identifies the sender and passes the current

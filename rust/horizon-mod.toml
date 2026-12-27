@@ -173,3 +173,16 @@ target = "horizon_client::game::native_hooks::client_services::Game<'_>::native_
 kind = "HEAD"
 helper = "src/skin_disconnect.rs"
 bindings = [{ name = "game", ty = "&crate::game::Game<'_>", value = "&*self" }]
+
+[[native.mixin]]
+id = "campfire"
+kind = "MODIFY_EXPRESSION_VALUE"
+target = "horizon_client::game::pvp::Game<'_>::draw_pvp_hud"
+selector = "self.potions.effects.list.iter()"
+ordinal = 0
+require = 1
+helper = "src/campfire.rs"
+bindings = [
+    { name = "effects", ty = "std::slice::Iter<'_, horizon_client::effects::EffectInstance>", value = "$value" },
+    { name = "enabled", ty = "bool", value = '!self.settings.mods.disabled.contains("mcui")' },
+]
