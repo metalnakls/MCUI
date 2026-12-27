@@ -9,6 +9,9 @@ mod ride;
 use mod_api::CameraType;
 
 thread_local! {
+    // The HUD drops the visibility flags when it builds the text rows.
+    // Pass the decision only to the widget in this draw on this thread.
+    pub static HIDE_CAMPFIRE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static RIDE: std::cell::RefCell<ride::Ride<CameraType>> = Default::default();
 }
 fn ride_camera(host: &dyn mod_api::ClientHost, mounted: bool) {

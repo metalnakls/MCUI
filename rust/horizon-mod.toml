@@ -176,13 +176,18 @@ bindings = [{ name = "game", ty = "&crate::game::Game<'_>", value = "&*self" }]
 
 [[native.mixin]]
 id = "campfire"
-kind = "MODIFY_EXPRESSION_VALUE"
+kind = "HEAD"
 target = "horizon_client::game::pvp::Game<'_>::draw_pvp_hud"
-selector = "self.potions.effects.list.iter()"
+helper = "src/campfire.rs"
+bindings = [{ name = "game", ty = "&Game<'_>", value = "&*self" }]
+
+[[native.mixin]]
+id = "campfire_row"
+kind = "AFTER_CALL"
+target = "horizon_client::game::pvp::Game<'_>::draw_pvp_hud"
+selector = "w.next.extend"
 ordinal = 0
 require = 1
-helper = "src/campfire.rs"
-bindings = [
-    { name = "effects", ty = "std::slice::Iter<'_, horizon_client::effects::EffectInstance>", value = "$value" },
-    { name = "enabled", ty = "bool", value = '!self.settings.mods.disabled.contains("mcui")' },
-]
+result = "()"
+helper = "src/effect_row.rs"
+bindings = [{ name = "widget", ty = "&mut pvp_hud::Widget<Vec<(&'static str, i32, i32)>>", value = "$local:w:1" }]
