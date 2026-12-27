@@ -649,8 +649,23 @@ fn creation_card(
         last = edge;
     }
 
-    let mut tip = None;
+    // A lit rim and inset keyline keep the two actions in one frame.
+    // Draw over the split so the visible staircase still matches hit testing.
     let hover = r.contains(cursor).then(|| split.at(r, cursor));
+    let light = if hover.is_some() { shade(252.) } else { shade(219.) };
+    for (inset, thickness, lit, shadow) in [
+        (0., 2., light, shade(84.)),
+        (2., 1., shade(61.), shade(61.)),
+        (3., 1., shade(126.), shade(197.)),
+    ] {
+        let (l, top) = (x + inset, y + inset);
+        let (rw, rh) = (w - 2. * inset, h - 2. * inset);
+        batch.fill(atlas, l, top, rw, thickness, lit);
+        batch.fill(atlas, l, top + thickness, thickness, rh - thickness, lit);
+        batch.fill(atlas, l, top + rh - thickness, rw, thickness, shadow);
+        batch.fill(atlas, l + rw - thickness, top + thickness, thickness, rh - thickness, shadow);
+    }
+    let mut tip = None;
     for side in [Creation::World, Creation::Server] {
         let create = side == Creation::World;
         let enabled = create || !split.server_locked;
@@ -673,27 +688,32 @@ fn creation_card(
         } else {
             (0.725 - 0.165 * open + 0.115 * close, 0.725 - 0.23 * open + 0.115 * close)
         };
-        let size = (w * (0.20 + 0.065 * t)).round().max(8.);
+        let size = (w * (0.215 + 0.075 * t)).round().max(8.);
         let left = x + (w * cx - size * 0.5).round();
         let top = y + (h * cy - size * 0.5).round();
         widgets::record_as(&label, [left, top, size, size], enabled, Kind::Row);
         widgets::widget_cursor(hover == Some(side), enabled);
-        let ink = if enabled { shade(26.) } else { shade(100.) };
         let px = |v: usize| (size * v as f32 / 8.).round();
-        for (iy, row) in glyph.iter().enumerate() {
-            for (ix, c) in row.bytes().enumerate() {
-                if c == b'#' {
-                    batch.fill(atlas, left + px(ix), top + px(iy),
-                        px(ix + 1) - px(ix), px(iy + 1) - px(iy), ink);
+        let face = if enabled { shade(243. + 12. * open) } else { shade(157.) };
+        let rim = if enabled { shade(31.) } else { shade(102.) };
+        // Outline the whole glyph before the face to avoid seams between pixels.
+        let depth = (size / 13.).floor().max(1.);
+        for (pad, drop, color) in [(1., depth, rim), (1., 0., rim), (0., 0., face)] {
+            for (iy, row) in glyph.iter().enumerate() {
+                for (ix, c) in row.bytes().enumerate() {
+                    if c == b'#' {
+                        batch.fill(atlas, left + px(ix) - pad, top + px(iy) - pad + drop,
+                            px(ix + 1) - px(ix) + 2. * pad, px(iy + 1) - px(iy) + 2. * pad, color);
+                    }
                 }
             }
         }
         if open > 0.70 {
             let dy = (h * if create { 0.61 } else { 0.75 }).floor();
-            let right = if create { split.edge(w, dy + 8.) - 3. } else { w - 3. };
-            let text = fit(atlas, &label, right - 3.);
+            let right = if create { split.edge(w, dy + 8.) - 4. } else { w - 6. };
+            let text = fit(atlas, &label, right - 6.);
             let width = HudBatch::text_width(atlas, &text);
-            let label_x = (w * cx - width * 0.5).min(right - width).max(3.).floor();
+            let label_x = (w * cx - width * 0.5).min(right - width).max(6.).floor();
             batch.text(atlas, &text, x + label_x, y + dy,
                 rgba(22, 22, 22, ((open - 0.70) * 850.).min(255.) as u8), false);
             if text != label && hover == Some(side) {
