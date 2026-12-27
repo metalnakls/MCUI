@@ -1,8 +1,7 @@
 //! The grid, keyboard focus and pointer tests use the same scaled GUI pixels.
 use std::time::Instant;
-pub const CREATE_WORLD: usize = 0;
-pub const ADD_SERVER: usize = 1;
-pub const FIRST_ENTRY: usize = 2;
+pub const NEW_CARD: usize = 0;
+pub const FIRST_ENTRY: usize = 1;
 const TITLE_Y: f32 = 0.4;
 const ROW_Y: f32 = 0.6;
 pub const UPDATE: u8 = 157;
@@ -65,6 +64,9 @@ impl Layout {
         let card = (((usable + gap) / cols as f32 - gap).min(height))
             .floor()
             .clamp(60., 128.);
+        // The size cap is for individual cards. Use all available columns
+        // on wide displays and in short windows where height limits the size.
+        let cols = (((width - 4. + gap) / (card + gap)).floor() as usize).max(1);
         let grid_width = (card + gap) * cols as f32 - gap;
         let area = Rect {
             x: ((width - grid_width) * 0.5).floor(),
@@ -88,9 +90,16 @@ impl Layout {
         self.cols
     }
     pub fn max_first(self, total: usize) -> usize {
-        total
-            .saturating_sub(self.cols)
-            .max(if total > FIRST_ENTRY { FIRST_ENTRY } else { 0 })
+        total.saturating_sub(self.cols)
+    }
+    fn origin(self, total: usize, position: f32) -> f32 {
+        let stride = self.card + self.gap;
+        let span = total as f32 * stride - self.gap;
+        if total <= self.cols {
+            ((self.width - span) * 0.5).floor()
+        } else {
+            self.area.x - position * stride
+        }
     }
     pub fn tile(self, slot: usize) -> Rect {
         let stride = self.card + self.gap;
@@ -151,8 +160,73 @@ pub fn actions(card: Rect) -> [(RowAction, Rect); 2] {
     ]
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Creation {
+    #[default]
+    World,
+    Server,
+}
+
+/// One square with two controls. Use the same staircase for pixels and clicks.
+#[derive(Default)]
+pub struct Split {
+    pub choice: Creation,
+    pub server_locked: bool,
+    pub reveal: f32,
+    keyboard: bool,
+    last_cursor: Option<(f32, f32)>,
+}
+
+impl Split {
+    pub const STEP: usize = 4;
+
+    pub fn edge(&self, size: f32, y: f32) -> f32 {
+        let step = Self::STEP as f32;
+        let row = (y / step).floor() * step;
+        let middle = (row + (row + step).min(size)) * 0.5;
+        (size * (1. + self.reveal * 0.5) - middle).round().clamp(0., size)
+    }
+
+    pub fn at(&self, rect: Rect, (x, y): (f32, f32)) -> Creation {
+        if x - rect.x < self.edge(rect.w, y - rect.y) {
+            Creation::World
+        } else {
+            Creation::Server
+        }
+    }
+
+    fn enabled(&self, side: Creation) -> bool {
+        side == Creation::World || !self.server_locked
+    }
+
+    fn advance(&mut self, dt: f32, rect: Rect, cursor: (f32, f32), selected: bool) {
+        if self.last_cursor.replace(cursor).is_some_and(|p| p != cursor) {
+            self.keyboard = false;
+        }
+        let active = if self.keyboard {
+            selected.then_some(self.choice)
+        } else if rect.contains(cursor) {
+            Some(self.at(rect, cursor))
+        } else {
+            None
+        };
+        // Stop short of the opposite corner so it stays visible and clickable.
+        let target = match active.filter(|&s| self.enabled(s)) {
+            Some(Creation::World) => 1.,
+            Some(Creation::Server) => -1.,
+            None => 0.,
+        };
+        let tau = if target == 0. { 0.030 } else { 0.048 };
+        self.reveal = target + (self.reveal - target) * (-dt / tau).exp();
+        if (self.reveal - target).abs() < 0.002 {
+            self.reveal = target;
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Grid {
+    pub split: Split,
     position: f32,
     target: f32,
     pub selected: Option<usize>,
@@ -164,7 +238,7 @@ impl Grid {
         let first = if total > FIRST_ENTRY {
             FIRST_ENTRY
         } else {
-            CREATE_WORLD
+            NEW_CARD
         };
         self.target = first as f32;
         self.restore(selected.or(Some(first)), total, layout);
@@ -183,6 +257,7 @@ impl Grid {
         self.align(layout, total);
         self.position = self.target;
         self.last_frame = None;
+        self.split = Split { server_locked: self.split.server_locked, ..Default::default() };
     }
     pub fn align(&mut self, layout: Layout, total: usize) {
         let end = layout.max_first(total) as f32;
@@ -201,10 +276,8 @@ impl Grid {
     }
     // Positions are measured in card strides, so resizing preserves the item
     // under the pointer. Only a presented frame advances hit testing.
-    pub fn advance(&mut self, now: Instant) {
-        let Some(last) = self.last_frame.replace(now) else {
-            return;
-        };
+    pub fn advance(&mut self, now: Instant, layout: Layout, total: usize, cursor: (f32, f32)) {
+        let last = self.last_frame.replace(now).unwrap_or(now);
         let elapsed = now.saturating_duration_since(last).as_secs_f32();
         let remaining = self.target - self.position;
         self.position = if remaining.abs() < 0.0005 {
@@ -212,6 +285,9 @@ impl Grid {
         } else {
             self.target - remaining * (-elapsed / 0.046).exp()
         };
+        let mut rect = layout.tile(NEW_CARD);
+        rect.x = layout.origin(total, self.position);
+        self.split.advance(elapsed, rect, cursor, self.selected == Some(NEW_CARD));
     }
     pub fn cards(
         &self,
@@ -219,7 +295,7 @@ impl Grid {
         total: usize,
     ) -> impl Iterator<Item = (usize, Rect)> + use<> {
         let stride = layout.card + layout.gap;
-        let origin = layout.area.x - self.position * stride;
+        let origin = layout.origin(total, self.position);
         // Include partial cards beyond the logical safe rectangle. The GPU
         // clips the outer edges at the actual framebuffer boundary.
         let bleed = layout.width * 0.04 + 3.;
@@ -236,6 +312,7 @@ impl Grid {
             return;
         }
         self.align(layout, total);
+        self.split.keyboard = false;
         self.target = (self.target - delta).clamp(0., layout.max_first(total) as f32);
         let first = self.target.round() as usize;
         self.selected = Some(
@@ -249,11 +326,32 @@ impl Grid {
             return;
         }
         self.align(layout, total);
+        self.split.keyboard = true;
+        if self.selected == Some(NEW_CARD) && !self.split.server_locked {
+            match (delta, self.split.choice) {
+                (1, Creation::World) => {
+                    self.split.choice = Creation::Server;
+                    return;
+                }
+                (-1, Creation::Server) => {
+                    self.split.choice = Creation::World;
+                    return;
+                }
+                _ => {}
+            }
+        }
         let index = self
             .selected
             .unwrap_or(0)
             .saturating_add_signed(delta)
             .min(total - 1);
+        if index == NEW_CARD && self.selected != Some(NEW_CARD) {
+            self.split.choice = if delta == -1 && !self.split.server_locked {
+                Creation::Server
+            } else {
+                Creation::World
+            };
+        }
         self.selected = Some(index);
         self.target = self
             .target
@@ -271,8 +369,13 @@ impl Grid {
         let (index, rect) = self
             .cards(layout, total)
             .find(|(_, r)| r.contains(cursor))?;
-        self.selected = Some(index);
-        let action = if index < FIRST_ENTRY {
+        self.split.keyboard = false;
+        let action = if index == NEW_CARD {
+            let choice = self.split.at(rect, cursor);
+            if !self.split.enabled(choice) {
+                return None;
+            }
+            self.split.choice = choice;
             None
         } else {
             actions(rect)
@@ -280,6 +383,7 @@ impl Grid {
                 .find(|(_, r)| r.contains(cursor))
                 .map(|(a, _)| a)
         };
+        self.selected = Some(index);
         Some((index, action))
     }
 }
@@ -352,26 +456,26 @@ mod tests {
         let mut g = Grid::default();
         g.restore(None, 12, l);
         let t = Instant::now();
-        g.advance(t);
+        g.advance(t, l, 12, (-1., -1.));
         g.scroll(-0.5, 12, l);
-        g.advance(t + Duration::from_millis(32));
+        g.advance(t + Duration::from_millis(32), l, 12, (-1., -1.));
         assert!(g.position > 0. && g.position < 0.5);
         let cards = g.cards(l, 12).collect::<Vec<_>>();
         assert!(cards[0].1.x < 0. && cards[0].1.contains((0., l.area.y)));
         assert!(cards.last().unwrap().1.contains((511., l.area.y)));
         let mut fast = Grid::default();
         fast.restore(None, 12, l);
-        fast.advance(t);
+        fast.advance(t, l, 12, (-1., -1.));
         fast.scroll(-0.5, 12, l);
         for i in 1..=4 {
-            fast.advance(t + Duration::from_millis(8 * i));
+            fast.advance(t + Duration::from_millis(8 * i), l, 12, (-1., -1.));
         }
         assert!((g.position - fast.position).abs() < 0.00001);
         g.scroll(10., 12, l);
-        g.advance(t + Duration::from_millis(600));
+        g.advance(t + Duration::from_millis(600), l, 12, (-1., -1.));
         assert!(g.position < 0.001);
         g.scroll(-100., 12, l);
-        g.advance(t + Duration::from_millis(1200));
+        g.advance(t + Duration::from_millis(1200), l, 12, (-1., -1.));
         assert_eq!(g.cards(l, 12).last().unwrap().0, 11);
         g.restore(None, 2, l);
         assert_eq!(g.position, 0.);
@@ -394,30 +498,63 @@ mod tests {
         assert_eq!(g.target, 0.);
     }
     #[test]
-    fn home_starts_on_latest_even_with_one_entry() {
-        let l = Layout::new(604., 392.);
-        assert!(l.buttons(false).is_empty());
-        for total in [3, 4, 12] {
+    fn short_rows_center_one_shared_action_and_keep_the_latest_selected() {
+        for (w, h) in [(320., 240.), (604., 392.), (1120., 300.), (1920., 1080.)] {
+            let l = Layout::new(w, h);
+            for total in 1..=l.capacity() {
+                let mut g = Grid::default();
+                g.open_home(None, total, l);
+                assert_eq!(g.selected, Some(if total > 1 { FIRST_ENTRY } else { NEW_CARD }));
+                g.scroll(-50., total, l);
+                assert_eq!(g.target, 0.);
+                let cards: Vec<_> = g.cards(l, total).collect();
+                assert_eq!(cards.len(), total);
+                let first = cards[0].1;
+                let last = cards.last().unwrap().1;
+                assert!((w - first.x - last.x - last.w).abs() <= 1.);
+            }
             let mut g = Grid::default();
-            g.open_home(None, total, l);
+            g.open_home(None, 32, l);
+            assert_eq!(g.cards(l, 32).find(|(i, _)| *i == FIRST_ENTRY).unwrap().1.x, l.area.x);
+            g.arrow(-1, 32, l);
+            assert_eq!((g.selected, g.split.choice, g.target), (Some(NEW_CARD), Creation::Server, 0.));
+            g.arrow(-1, 32, l);
+            assert_eq!(g.split.choice, Creation::World);
+            g.arrow(1, 32, l);
+            assert_eq!(g.split.choice, Creation::Server);
+            g.arrow(1, 32, l);
             assert_eq!(g.selected, Some(FIRST_ENTRY));
-            assert_eq!(
-                g.cards(l, total)
-                    .find(|(i, _)| *i == FIRST_ENTRY)
-                    .unwrap()
-                    .1
-                    .x,
-                l.area.x
-            );
-            g.arrow(-1, total, l);
-            assert_eq!(g.selected, Some(ADD_SERVER));
-            g.arrow(-1, total, l);
-            assert_eq!((g.selected, g.target), (Some(CREATE_WORLD), 0.));
         }
+    }
+
+    #[test]
+    fn both_corners_stay_clickable_as_the_diagonal_moves() {
+        let l = Layout::new(604., 392.);
         let mut g = Grid::default();
-        g.open_home(None, FIRST_ENTRY, l);
-        assert_eq!((g.selected, g.position), (Some(CREATE_WORLD), 0.));
-        assert_eq!(g.cards(l, FIRST_ENTRY).count(), 2);
+        g.open_home(None, 1, l);
+        let (_, r) = g.cards(l, 1).next().unwrap();
+        let world = (r.x + r.w * 0.15, r.y + r.h * 0.15);
+        let server = (r.x + r.w * 0.85, r.y + r.h * 0.85);
+        let t = Instant::now();
+        g.advance(t, l, 1, world);
+        g.advance(t + Duration::from_millis(176), l, 1, world);
+        assert!(g.split.reveal > 0.95);
+        assert_eq!(g.click(server, l, 1), Some((NEW_CARD, None)));
+        assert_eq!(g.split.choice, Creation::Server);
+        g.advance(t + Duration::from_millis(400), l, 1, server);
+        assert!(g.split.reveal < -0.95);
+        assert_eq!(g.click(world, l, 1), Some((NEW_CARD, None)));
+        assert_eq!(g.split.choice, Creation::World);
+        g.advance(t + Duration::from_millis(700), l, 1, (-1., -1.));
+        assert_eq!(g.split.reveal, 0.);
+        g.arrow(1, 1, l);
+        g.arrow(1, 1, l);
+        assert_eq!(g.split.choice, Creation::Server);
+        g.arrow(-1, 1, l);
+        g.split.server_locked = true;
+        assert_eq!(g.click(server, l, 1), None);
+        g.arrow(1, 2, l);
+        assert_eq!(g.selected, Some(FIRST_ENTRY));
     }
     #[test]
     fn single_click_and_management_are_distinct() {

@@ -315,6 +315,7 @@ impl State {
         FIRST_ENTRY + self.library.order.len()
     }
     fn refresh(&mut self, title: &Title, layout: Layout) {
+        self.grid.split.server_locked = !title.allows_multiplayer;
         self.grid.align(layout, self.count());
         if !self.started {
             let saves = title.saves.clone();
@@ -398,10 +399,12 @@ impl State {
             return None;
         }
         let slot = self.grid.selected?;
-        match slot {
-            CREATE_WORLD => return Some(Choice::Create),
-            ADD_SERVER => return Some(Choice::Add),
-            _ => {}
+        if slot == NEW_CARD {
+            return match self.grid.split.choice {
+                Creation::World => Some(Choice::Create),
+                Creation::Server if !self.grid.split.server_locked => Some(Choice::Add),
+                _ => None,
+            };
         }
         let i = *self.library.order.get(slot - FIRST_ENTRY)?;
         if let Some(w) = self.library.worlds.get(i) {
@@ -612,6 +615,93 @@ fn card_frame(atlas: &HudAtlas, batch: &mut HudBatch, r: Rect, selected: bool, h
         },
     );
     batch.fill(atlas, x, y + h - 1., w, 1., rgba(92, 92, 92, 255));
+}
+
+// Both symbols are visible at rest. The smaller corner stays live during the slide.
+fn creation_card(
+    atlas: &HudAtlas,
+    batch: &mut HudBatch,
+    split: &Split,
+    r: Rect,
+    cursor: (f32, f32),
+) -> Option<(String, Rect)> {
+    let Rect { x, y, w, h } = r;
+    let shade = |v: f32| rgba(v as u8, v as u8, v as u8, 255);
+    let amount = split.reveal;
+    let world = shade(174. + 20. * amount);
+    let server = shade(150. - 36. * amount);
+    let line = shade(53.);
+    batch.fill(atlas, x, y, w, h - 1., server);
+    let mut last = w;
+    for top in (0..h as usize - 1).step_by(Split::STEP) {
+        let dy = top as f32;
+        let height = (h - 1. - dy).min(Split::STEP as f32);
+        let edge = split.edge(w, dy);
+        if edge > 0. {
+            batch.fill(atlas, x, y + dy, edge, height, world);
+        }
+        if edge > 0. && edge < w {
+            batch.fill(atlas, x + edge - 1., y + dy, 2., height, line);
+        }
+        if dy > 0. && edge < last {
+            batch.fill(atlas, x + edge, y + dy, last - edge, height.min(2.), line);
+        }
+        last = edge;
+    }
+
+    let mut tip = None;
+    let hover = r.contains(cursor).then(|| split.at(r, cursor));
+    for side in [Creation::World, Creation::Server] {
+        let create = side == Creation::World;
+        let enabled = create || !split.server_locked;
+        let (label, glyph) = if create {
+            (tr("mcui.new", "New World"), [
+                "...##...", "...##...", "...##...", "########",
+                "########", "...##...", "...##...", "...##...",
+            ])
+        } else {
+            (tr("mcui.add", "Add Server"), [
+                "....###.", "...#...#", "..#....#", "..#.#.#.",
+                ".#.#.#..", "#....#..", "#...#...", ".###....",
+            ])
+        };
+        let t = if create { amount } else { -amount };
+        let open = t.max(0.);
+        let close = (-t).max(0.);
+        let (cx, cy) = if create {
+            (0.275 + 0.16 * open - 0.115 * close, 0.275 + 0.09 * open - 0.115 * close)
+        } else {
+            (0.725 - 0.165 * open + 0.115 * close, 0.725 - 0.23 * open + 0.115 * close)
+        };
+        let size = (w * (0.20 + 0.065 * t)).round().max(8.);
+        let left = x + (w * cx - size * 0.5).round();
+        let top = y + (h * cy - size * 0.5).round();
+        widgets::record_as(&label, [left, top, size, size], enabled, Kind::Row);
+        widgets::widget_cursor(hover == Some(side), enabled);
+        let ink = if enabled { shade(26.) } else { shade(100.) };
+        let px = |v: usize| (size * v as f32 / 8.).round();
+        for (iy, row) in glyph.iter().enumerate() {
+            for (ix, c) in row.bytes().enumerate() {
+                if c == b'#' {
+                    batch.fill(atlas, left + px(ix), top + px(iy),
+                        px(ix + 1) - px(ix), px(iy + 1) - px(iy), ink);
+                }
+            }
+        }
+        if open > 0.70 {
+            let dy = (h * if create { 0.61 } else { 0.75 }).floor();
+            let right = if create { split.edge(w, dy + 8.) - 3. } else { w - 3. };
+            let text = fit(atlas, &label, right - 3.);
+            let width = HudBatch::text_width(atlas, &text);
+            let label_x = (w * cx - width * 0.5).min(right - width).max(3.).floor();
+            batch.text(atlas, &text, x + label_x, y + dy,
+                rgba(22, 22, 22, ((open - 0.70) * 850.).min(255.) as u8), false);
+            if text != label && hover == Some(side) {
+                tip = Some((label, r));
+            }
+        }
+    }
+    tip
 }
 
 fn control(id: u8, rect: Rect, label: String, key: &'static str, enabled: bool) -> Button {
@@ -871,7 +961,7 @@ impl MainMenu for Home {
             );
             return;
         }
-        state.grid.advance(Instant::now());
+        state.grid.advance(Instant::now(), layout, total, cursor);
         for (slot, (i, rect)) in state.grid.cards(layout, total).enumerate() {
             let Rect { x, y, w, h } = rect;
             let hovered = rect.contains(cursor);
@@ -880,58 +970,8 @@ impl MainMenu for Home {
             let py = y + 4.;
             let pw = w - 8.;
             let ph = h - 32.;
-            if i < FIRST_ENTRY {
-                let enabled = i == CREATE_WORLD || title.allows_multiplayer;
-                let label = if i == CREATE_WORLD {
-                    tr("mcui.new", "New World")
-                } else {
-                    tr("mcui.add", "Add Server")
-                };
-                widgets::record_as(&label, [x, y, w, h], enabled, Kind::Row);
-                widgets::widget_cursor(hovered, enabled);
-                let ink = if enabled {
-                    rgba(25, 25, 25, 255)
-                } else {
-                    rgba(76, 76, 76, 255)
-                };
-                let glyph = if i == CREATE_WORLD {
-                    [
-                        "...##...", "...##...", "...##...", "########", "########", "...##...",
-                        "...##...", "...##...",
-                    ]
-                } else {
-                    [
-                        "....###.", "...#...#", "..#....#", "..#.#.#.", ".#.#.#..", "#....#..",
-                        "#...#...", ".###....",
-                    ]
-                };
-                let unit = (w / 32.).floor().max(2.);
-                let left = x + (w / 2.).floor() - 4. * unit;
-                let top = y + ((h - 12.) / 2.).floor() - 4. * unit;
-                for (dy, line) in glyph.iter().enumerate() {
-                    for (dx, _) in line.bytes().enumerate().filter(|(_, c)| *c == b'#') {
-                        batch.fill(
-                            atlas,
-                            left + dx as f32 * unit,
-                            top + dy as f32 * unit,
-                            unit,
-                            unit,
-                            ink,
-                        );
-                    }
-                }
-                let text = fit(atlas, &label, pw);
-                batch.text(
-                    atlas,
-                    &text,
-                    x + ((w - HudBatch::text_width(atlas, &text)) / 2.).floor(),
-                    y + h - 17.,
-                    ink,
-                    false,
-                );
-                if hovered && text != label {
-                    row_tip = Some((label, rect));
-                }
+            if i == NEW_CARD {
+                row_tip = creation_card(atlas, batch, &state.grid.split, rect, cursor);
                 continue;
             }
             let i = state.library.order[i - FIRST_ENTRY];
