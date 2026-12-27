@@ -104,3 +104,72 @@ bindings = [
     {name = "action", ty = "mod_api::KeyAction", value = "action"},
     {name = "modifiers", ty = "u32", value = "modifiers"},
 ]
+
+[[native.module]]
+id = "skin_picker"
+file = "crates/horizon-client/src/game.rs"
+name = "mcui_skins"
+source = "src/picker.rs"
+
+[[native.module]]
+id = "skin_relay"
+file = "crates/horizon-client/src/game/network/remote/mod.rs"
+name = "mcui_relay"
+source = "src/relay.rs"
+
+[[native.mixin]]
+id = "skin_channel"
+target = "horizon_client_lib::net::common_play_channels"
+kind = "HEAD"
+helper = "src/skin_channel.rs"
+bindings = [
+    { name = "channels", ty = "&mut Vec<String>", value = "channels" },
+]
+
+[[native.mixin]]
+id = "skin_receive"
+target = "horizon_client::game::remote::Game<'_>::apply_packet"
+kind = "HEAD"
+helper = "src/skin_receive.rs"
+bindings = [
+    { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
+    { name = "packet", ty = "&horizon_protocol::packets::play::Clientbound", value = "&packet" },
+]
+
+[[native.mixin]]
+id = "game_model"
+target = "horizon_client::game::options::Game<'_>::draw_options"
+kind = "MODIFY_EXPRESSION_VALUE"
+selector = "self.ui.options.draw_contents(&self.settings, batch, &self.gui.atlas, cursor)"
+require = 1
+ordinal = 0
+helper = "src/game_model.rs"
+bindings = [
+    { name = "drawn", ty = "()", value = "$value" },
+    { name = "owner", ty = "&crate::game::Game<'_>", value = "&*self" },
+    { name = "batch", ty = "&mut horizon_client::hud::HudBatch", value = "&mut *batch" },
+]
+
+[[native.mixin]]
+id = "game_model_click"
+target = "horizon_client::game::options::Game<'_>::options_mouse"
+kind = "HEAD"
+helper = "src/game_model_click.rs"
+bindings = [
+    { name = "owner", ty = "&crate::game::Game<'_>", value = "&*self" },
+    { name = "pressed", ty = "bool", value = "pressed" },
+    { name = "right", ty = "bool", value = "right" },
+]
+
+[[native.module]]
+id = "skin_layers"
+file = "crates/horizon-client/src/game/interface/skin_models.rs"
+name = "mcui_skin_slots"
+source = "src/forget_layers.rs"
+
+[[native.mixin]]
+id = "skin_disconnect"
+target = "horizon_client::game::native_hooks::client_services::Game<'_>::native_client_disconnecting"
+kind = "HEAD"
+helper = "src/skin_disconnect.rs"
+bindings = [{ name = "game", ty = "&crate::game::Game<'_>", value = "&*self" }]

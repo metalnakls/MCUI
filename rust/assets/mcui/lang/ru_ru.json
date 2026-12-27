@@ -22,5 +22,9 @@
   "mcui.world.incompatible": "Несовместимый мир",
   "mcui.retry.short": "повтор",
   "mcui.key.game_mode": "Выживание / Творчество",
-  "mcui.setting.ride_camera": "Вид от третьего лица при езде"
+  "mcui.setting.ride_camera": "Вид от третьего лица при езде",
+  "mcui.setting.arm_model": "Модель рук",
+  "mcui.model.auto": "Авто",
+  "mcui.model.classic": "Обычная",
+  "mcui.model.slim": "Тонкая"
 }

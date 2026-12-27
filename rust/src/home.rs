@@ -860,6 +860,7 @@ impl MainMenu for Home {
         let logo = layout.logo_bounds(batch.physical_size, batch.scale);
         batch.texture_blit(atlas, "gui/title/minecraft", logo, [0.0; 2], [w, w / 4.0]);
         batch.keep_window_space(start);
+        crate::game::mcui_skins::draw(atlas, batch, cursor, layout);
         let area = layout.area;
         let mut row_tip = None;
         let total = state.count();
@@ -1053,6 +1054,9 @@ impl MainMenu for Home {
         match button {
             Some(UPDATE) if update::press() => return Action::Quit,
             None => {
+                if crate::game::mcui_skins::left(cursor, size) {
+                    return Action::None;
+                }
                 let choice = self
                     .0
                     .lock()
@@ -1065,12 +1069,16 @@ impl MainMenu for Home {
         Action::None
     }
 
-    fn scroll(&self, delta: f32, _cursor: (f32, f32), size: (f32, f32)) {
+    fn scroll(&self, delta: f32, cursor: (f32, f32), size: (f32, f32)) {
+        let precise = TRACKPAD.take();
+        let delta = precise.unwrap_or(delta);
+        if crate::game::mcui_skins::scroll(cursor, size, delta, precise.is_some()) {
+            return;
+        }
         let layout = Layout::new(size.0, size.1);
         let mut s = self.0.lock().unwrap_or_else(|e| e.into_inner());
         let total = s.count();
-        s.grid
-            .scroll(TRACKPAD.take().unwrap_or(delta), total, layout);
+        s.grid.scroll(delta, total, layout);
     }
 
     fn arrow(&self, key: KeyCode, size: (f32, f32)) -> bool {

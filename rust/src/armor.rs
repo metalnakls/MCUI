@@ -1,6 +1,7 @@
 // Horizon handles integrated worlds and its own peer channel. Other servers
 // relay the vanilla appearance byte, including the high bit.
 fn mcui_armor(game: &mut Game<'_>) {
+    crate::game::remote::mcui_relay::update(game);
     if game.integrated.is_some() || game.replay.standalone || !game.on("mcui") {
         return;
     }

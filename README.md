@@ -76,13 +76,26 @@ cancel leaves the preference untouched, Apply persists it across shutdown, a
 different save stays private, and turning LAN off clears it. Live LAN checks
 require explicit network authorization.
 
+## Skins
+
+Click the Home player to open the macOS PNG picker. Swipe over the player
+or right-click to cycle through recent skins. Other gestures still move the
+world strip. The local history keeps 22 distinct images per profile and
+compares decoded pixels instead of filenames. It accepts 64×64 and legacy
+64×32 skins. Skin Customization puts Auto, Classic and Slim below Show Armor.
+
+The client advertises `mcui:skin_v1` on join. It sends the selected image to
+servers that advertise support and shares later changes to the model and
+armor visibility. The server identifies the sender and passes the current
+appearance to late joiners. The history and original filenames stay local.
+Horizon worlds use their existing skin relay.
+
 ## Armor visibility
 
 MCUI sends the existing per-account Show Armor choice in the high bit of
 client information on the first joined tick and during play. Horizon stores the choice
 and draws each player using their own received flag. No equipment changes.
-Servers and proxies must forward the full skin customization byte. Horizon
-LAN also has its existing skin relay.
+Without a relay the server and proxies must forward the full skin customization byte.
 
 Run `rustc --edition 2024 --test tools/armor.rs -o ~/mcr/target/dev/mcui-appearance-tests && ~/mcr/target/dev/mcui-appearance-tests` and build with `~/mcr/dev mods mcui`.
 With two clients compare third person and the other player's view on join,

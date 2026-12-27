@@ -22,5 +22,9 @@
   "mcui.world.incompatible": "Incompatible world",
   "mcui.retry.short": "retry",
   "mcui.key.game_mode": "Survival / Creative",
-  "mcui.setting.ride_camera": "Third person while riding"
+  "mcui.setting.ride_camera": "Third person while riding",
+  "mcui.setting.arm_model": "Arm Model",
+  "mcui.model.auto": "Auto",
+  "mcui.model.classic": "Classic",
+  "mcui.model.slim": "Slim"
 }

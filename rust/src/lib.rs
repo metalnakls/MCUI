@@ -1,6 +1,8 @@
 //! MCUI. All state and presentation is loaded from this native mod.
 #![deny(unsafe_code)]
 pub mod appearance;
+pub mod wardrobe;
+pub mod mannequin;
 mod ride;
 use mod_api::CameraType;
 

@@ -43,6 +43,16 @@ fn mcui_game_wheel(
         }
     }
 
+    if owner.title.is_some() && owner.screen != crate::game::Screen::Options && owner.on("mcui") {
+        if matches!(event, winit::event::WindowEvent::MouseInput { .. }) {
+            crate::game::mcui_skins::right(
+                event,
+                owner.title.as_ref(),
+                owner.cursor.input(),
+                owner.gui_size(),
+            );
+        }
+    }
     crate::game::mcui_home::trackpad(
         event,
         || {

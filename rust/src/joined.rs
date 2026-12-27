@@ -1,5 +1,6 @@
 fn mcui_joined(game: &mut Game<'_>) {
     use mod_mcui::lan;
+    crate::game::remote::mcui_relay::joined(game);
     if !game.on("mcui") || game.options.developer_single_player {
         return;
     }
